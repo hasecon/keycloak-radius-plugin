@@ -1,0 +1,12 @@
+# The image is built from pom.xml, analyzers/ and keycloak-plugins/ only.
+.git
+.github
+.vscode
+.idea
+**/target
+**/node_modules
+Examples
+docs
+docker
+keycloak
+*.md
