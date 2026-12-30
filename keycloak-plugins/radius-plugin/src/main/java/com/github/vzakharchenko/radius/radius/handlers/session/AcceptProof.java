@@ -55,7 +55,7 @@ public final class AcceptProof {
         NasClient device = NasClient.of(session);
         if (device != null && device.isAccounting()) {
             accept.addAttribute(Attributes.createAttribute(accept.getDictionary(), -1, CLASS,
-                    issue(session, realm, user, Time.currentTime())));
+                    issue(session, realm, user, Time.currentTimeSeconds())));
         }
     }
 
@@ -83,7 +83,7 @@ public final class AcceptProof {
             return false;
         }
         long issuedAt = ByteBuffer.wrap(value, MARK.length, Long.BYTES).getLong();
-        long age = Time.currentTime() - issuedAt;
+        long age = Time.currentTimeSeconds() - issuedAt;
         byte[] expected = Arrays.copyOf(mac(session, realm, user, issuedAt), MAC_BYTES);
         byte[] received = Arrays.copyOfRange(value, LENGTH - MAC_BYTES, LENGTH);
         return MessageDigest.isEqual(expected, received)

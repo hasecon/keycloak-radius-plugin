@@ -4,6 +4,7 @@ import com.github.vzakharchenko.radius.client.RadiusLoginProtocolFactory;
 import com.github.vzakharchenko.radius.models.OtpHolder;
 import org.apache.commons.lang3.BooleanUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Strings;
 import org.keycloak.models.ClientModel;
 
 import java.util.*;
@@ -38,7 +39,7 @@ public class OtpPassword implements OtpPasswordInfo {
 
 
     private String excludeOtp(String password, String otp) {
-        return StringUtils.removeEnd(password, otp);
+        return Strings.CS.removeEnd(password, otp);
     }
 
     private String includeOtp(String password, String otp) {

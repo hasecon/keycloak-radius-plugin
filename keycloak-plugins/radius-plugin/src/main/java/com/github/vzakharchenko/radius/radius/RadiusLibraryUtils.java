@@ -2,7 +2,7 @@ package com.github.vzakharchenko.radius.radius;
 
 import com.github.vzakharchenko.radius.event.log.EventLoggerUtils;
 import com.github.vzakharchenko.radius.models.Attribute26Holder;
-import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Strings;
 import org.jboss.logging.Logger;
 import org.keycloak.authentication.authenticators.client.ClientIdAndSecretAuthenticator;
 import org.keycloak.common.ClientConnection;
@@ -68,7 +68,7 @@ public final class RadiusLibraryUtils {
     }
 
     public static String getRealUserName(String username, RealmModel realm) {
-        return StringUtils.removeEnd(username, "@" + realm.getName());
+        return Strings.CS.removeEnd(username, "@" + realm.getName());
     }
 
     public static UserModel getUserByUsername(KeycloakSession localSession,

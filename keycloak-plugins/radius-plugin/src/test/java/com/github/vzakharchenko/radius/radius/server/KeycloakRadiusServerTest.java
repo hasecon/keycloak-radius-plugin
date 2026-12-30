@@ -15,7 +15,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertTrue;
-import static org.testng.AssertJUnit.assertNull;
+import static org.testng.Assert.assertNull;
 
 public class KeycloakRadiusServerTest extends AbstractRadiusTest {
 

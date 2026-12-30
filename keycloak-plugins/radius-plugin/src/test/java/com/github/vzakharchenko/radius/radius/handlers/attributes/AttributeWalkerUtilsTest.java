@@ -109,6 +109,6 @@ public class AttributeWalkerUtilsTest {
 
     @BeforeClass
     public void beforeRadiusTest() {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
     }
 }

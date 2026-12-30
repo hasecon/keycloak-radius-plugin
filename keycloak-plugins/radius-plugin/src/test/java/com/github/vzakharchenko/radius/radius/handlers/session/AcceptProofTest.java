@@ -97,7 +97,7 @@ public class AcceptProofTest extends AbstractRadiusTest {
 
     @Test
     public void proofIsValidForFiveMinutes() {
-        long now = Time.currentTime();
+        long now = Time.currentTimeSeconds();
         assertTrue(accepted(AcceptProof.issue(session, realmModel, userModel, now - 299)));
         accounting = new AccountingRequest(realDictionary, 2, new byte[16]);
         assertFalse(accepted(AcceptProof.issue(session, realmModel, userModel, now - 301)));
@@ -106,7 +106,7 @@ public class AcceptProofTest extends AbstractRadiusTest {
     @Test
     public void proofFromTheFutureIsRefused() {
         assertFalse(accepted(AcceptProof.issue(session, realmModel, userModel,
-                Time.currentTime() + 600)));
+                Time.currentTimeSeconds() + 600)));
     }
 
     @Test

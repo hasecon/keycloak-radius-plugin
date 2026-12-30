@@ -218,7 +218,7 @@ public class AccountingSessionManager implements IAccountingSessionManager {
 
     private void updateSession() {
         if (sessionModel != null) {
-            sessionModel.setLastSessionRefresh(Time.currentTime());
+            sessionModel.setLastSessionRefresh(Math.toIntExact(Time.currentTimeSeconds()));
         }
     }
 

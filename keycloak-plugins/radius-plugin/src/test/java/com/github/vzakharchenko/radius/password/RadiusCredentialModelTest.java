@@ -4,7 +4,6 @@ import com.github.vzakharchenko.radius.models.RadiusServerSettings;
 import com.github.vzakharchenko.radius.test.AbstractRadiusTest;
 import com.github.vzakharchenko.radius.test.ModelBuilder;
 import org.keycloak.credential.CredentialModel;
-import org.testng.AssertJUnit;
 import org.testng.annotations.Test;
 
 import java.util.List;
@@ -24,7 +23,7 @@ public class RadiusCredentialModelTest extends AbstractRadiusTest {
                         ModelBuilder.createCredentialModel());
         assertNotNull(fromCredentialModel.getSecret());
         assertNotNull(fromCredentialModel.getCredential());
-        AssertJUnit.assertEquals(fromCredentialModel.getSecret().getPassword(), "secret");
+        assertEquals(fromCredentialModel.getSecret().getPassword(), "secret");
     }
 
     @Test
@@ -34,7 +33,7 @@ public class RadiusCredentialModelTest extends AbstractRadiusTest {
                         "111", "1");
         assertNotNull(fromCredentialModel.getSecret());
         assertNotNull(fromCredentialModel.getCredential());
-        AssertJUnit.assertEquals(fromCredentialModel.getSecret().getPassword(), "111");
+        assertEquals(fromCredentialModel.getSecret().getPassword(), "111");
     }
 
     @Test(expectedExceptions = IllegalStateException.class)
@@ -44,7 +43,7 @@ public class RadiusCredentialModelTest extends AbstractRadiusTest {
                         ModelBuilder.createCredentialModel(null, "{sdfsd"));
         assertNotNull(fromCredentialModel.getSecret());
         assertNotNull(fromCredentialModel.getCredential());
-        AssertJUnit.assertEquals(fromCredentialModel.getSecret().getPassword(), "secret");
+        assertEquals(fromCredentialModel.getSecret().getPassword(), "secret");
     }
 
     @Test

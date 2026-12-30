@@ -74,21 +74,21 @@ public class AccountingSessionManagerTest extends AbstractRadiusTest {
     public void startWithTheProofOfAnotherUserCreatesNoSession() {
         UserModel other = mock(UserModel.class);
         when(other.getId()).thenReturn("another-user");
-        addProof(other, Time.currentTime());
+        addProof(other, Time.currentTimeSeconds());
         startNewSession();
         verifyNoSessionCreated();
     }
 
     @Test
     public void startWithAnOldProofCreatesNoSession() {
-        addProof(userModel, Time.currentTime() - AcceptProof.VALIDITY.toSeconds() - 1);
+        addProof(userModel, Time.currentTimeSeconds() - AcceptProof.VALIDITY.toSeconds() - 1);
         startNewSession();
         verifyNoSessionCreated();
     }
 
     @Test
     public void startWithTheProofGivenToAnotherDeviceCreatesNoSession() {
-        addProof(userModel, Time.currentTime());
+        addProof(userModel, Time.currentTimeSeconds());
         device(ModelBuilder.anyClient("another-device-Secret-0123"));
         startNewSession();
         verifyNoSessionCreated();
@@ -118,7 +118,7 @@ public class AccountingSessionManagerTest extends AbstractRadiusTest {
 
     @Test
     public void testManageSessionCreate() {
-        addProof(userModel, Time.currentTime());
+        addProof(userModel, Time.currentTimeSeconds());
         startNewSession();
         UserSessionProvider userSessionProvider1 = verify(userSessionProvider);
         userSessionProvider1.createUserSession(null, realmModel, userModel, "USER", "0.0.0.0",

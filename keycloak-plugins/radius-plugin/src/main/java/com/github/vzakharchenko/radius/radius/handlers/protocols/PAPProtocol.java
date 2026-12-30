@@ -5,6 +5,7 @@ import com.github.vzakharchenko.radius.radius.handlers.session.KeycloakSessionUt
 import com.github.vzakharchenko.radius.radius.handlers.session.PasswordData;
 import com.github.vzakharchenko.radius.radius.holder.IRadiusUserInfoGetter;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Strings;
 import org.keycloak.credential.CredentialInput;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.SubjectCredentialManager;
@@ -57,7 +58,7 @@ public class PAPProtocol extends AbstractAuthProtocol {
         if (StringUtils.isEmpty(userPasswordWithOtp)) {
             return false;
         }
-        String userPassword = StringUtils.removeEnd(userPasswordWithOtp, validOtpTokenCode);
+        String userPassword = Strings.CS.removeEnd(userPasswordWithOtp, validOtpTokenCode);
         if (userPasswordWithOtp.equals(userPassword)) {
             return false; // -> fail for this password, wrong OTP token code
         } else if (supportOtpWithoutPassword() && userPassword.isEmpty()) {

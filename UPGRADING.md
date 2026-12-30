@@ -68,6 +68,10 @@ openssl rand -base64 32    # -> "credentialEncryptionKey", or the variable RADIU
 - Without a key no RADIUS password can be stored. A pending "Update Radius Password" is then
   skipped at a web login, with a warning in the log, instead of failing the login.
 - MSCHAPv2 is refused when the Java runtime does not provide DES (it used to be accepted).
+- Setting a RADIUS password is reported as the event `UPDATE_CREDENTIAL` with the detail
+  `credential_type = radius-password` (or `UPDATE_CREDENTIAL_ERROR`). 1.x used
+  `UPDATE_PASSWORD` and `UPDATE_PASSWORD_ERROR`, which Keycloak has deprecated. Adjust event
+  listeners and the saved event types of the realm.
 
 ## 2. Message-Authenticator
 

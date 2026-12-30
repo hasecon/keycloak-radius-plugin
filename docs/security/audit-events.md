@@ -25,8 +25,8 @@ which the device chooses itself.
 | `LOGIN_ERROR` | `access_denied` | the password was right, but an attribute rule (`REJECT_`, `ACCEPT_`, `REJECT_RADIUS`) or the upstream RADIUS server rejected |
 | `LOGIN_ERROR` | `Login to RADIUS <user> refused: <reason>` | refused before the password was checked. Reasons: user does not exist, user is disabled, user has a pending required action, password has expired, locked out, second factor that RADIUS cannot use. The reason is only in the event; the device receives the same Access-Reject in every case |
 | `LOGIN_ERROR` | `No enabled client with the radius protocol was found` | the realm has no enabled RADIUS client |
-| `UPDATE_PASSWORD` | | a user set their RADIUS password (required action) |
-| `UPDATE_PASSWORD_ERROR` | `password_missing`, `password_confirm_error`, `password_rejected` | the new RADIUS password was refused; `password_rejected` has the policy reason |
+| `UPDATE_CREDENTIAL` | | a user set their RADIUS password (required action). The detail `credential_type` is `radius-password` |
+| `UPDATE_CREDENTIAL_ERROR` | `password_missing`, `password_confirm_error`, `password_rejected` | the new RADIUS password was refused; `password_rejected` has the policy reason |
 | `LOGOUT_ERROR` | `radius_disconnect_refused` | a device answered a Disconnect-Request with a NAK |
 
 Keycloak itself adds the lockout events (`USER_DISABLED_BY_TEMPORARY_LOCKOUT` and

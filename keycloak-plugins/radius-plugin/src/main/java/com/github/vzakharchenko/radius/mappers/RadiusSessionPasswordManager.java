@@ -31,7 +31,7 @@ public final class RadiusSessionPasswordManager implements IRadiusSessionPasswor
         String password = sessionModel.getNote(RADIUS_SESSION_PASSWORD);
         String expiration = sessionModel.getNote(RADIUS_SESSION_EXPIRATION);
         if (expiration != null &&
-                Long.parseLong(expiration) > Time.currentTime()) {
+                Long.parseLong(expiration) > Time.currentTimeSeconds()) {
             return password;
         } else {
             clear(sessionModel);
@@ -57,7 +57,7 @@ public final class RadiusSessionPasswordManager implements IRadiusSessionPasswor
      * {@link #MAX_LIFETIME_SECONDS}: it is meant to be used right away.
      */
     private static long expiration(IDToken token) {
-        long latest = Time.currentTime() + MAX_LIFETIME_SECONDS;
+        long latest = Time.currentTimeSeconds() + MAX_LIFETIME_SECONDS;
         Long tokenExpiration = token.getExp();
         return tokenExpiration == null || tokenExpiration <= 0
                 ? latest : Math.min(tokenExpiration, latest);

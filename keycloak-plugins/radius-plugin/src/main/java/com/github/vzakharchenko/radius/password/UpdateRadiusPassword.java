@@ -102,7 +102,7 @@ public class UpdateRadiusPassword implements RequiredActionProvider,
 
     protected EventBuilder createEvent(RequiredActionContext context,
                                        EventBuilder event) {
-        return event.clone().event(EventType.UPDATE_PASSWORD_ERROR)
+        return event.clone().event(EventType.UPDATE_CREDENTIAL_ERROR)
                 .client(context.getAuthenticationSession().getClient())
                 .user(context.getAuthenticationSession().getAuthenticatedUser())
                 .detail(
@@ -170,7 +170,8 @@ public class UpdateRadiusPassword implements RequiredActionProvider,
         EventBuilder event = context.getEvent();
         MultivaluedMap<String, String> formData = context.getHttpRequest()
                 .getDecodedFormParameters();
-        event.event(EventType.UPDATE_PASSWORD);
+        event.event(EventType.UPDATE_CREDENTIAL);
+        event.detail(Details.CREDENTIAL_TYPE, RadiusCredentialModel.TYPE);
         event.detail(
                 RADIUS_UPDATE_PASSWORD,
                 "Update Radius Server password");

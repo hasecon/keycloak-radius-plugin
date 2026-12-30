@@ -257,7 +257,6 @@ public abstract class AbstractRadiusTest {
         when(keycloakContext.getConnection()).thenReturn(clientConnection);
         when(keycloakContext.getClient()).thenReturn(clientModel);
         when(keycloakContext.getUri()).thenReturn(keycloakUriInfo);
-        when(keycloakContext.getRequestHeaders()).thenReturn(httpHeaders);
         when(radiusUserInfo.getActivePassword()).thenReturn("secret");
         when(radiusUserInfo.getClientConnection()).thenReturn(clientConnection);
         when(radiusUserInfo.getUserModel()).thenReturn(userModel);
@@ -399,7 +398,7 @@ public abstract class AbstractRadiusTest {
 
     @BeforeClass
     public void beforeRadiusTest() {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
     }
 
     void initDictionary() {

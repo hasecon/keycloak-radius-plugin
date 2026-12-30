@@ -9,6 +9,7 @@ import org.tinyradius.dictionary.DictionaryParser;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertNotNull;
@@ -44,7 +45,7 @@ public class MikrotikDictionaryProviderFactoryTest extends AbstractRadiusTest {
     public void testError() throws IOException {
         File file = new File(TARGET_MIKROTIK1);
         file.createNewFile();
-        FileUtils.write(file, "test", true);
+        FileUtils.write(file, "test", StandardCharsets.UTF_8, true);
         dictionaryProviderFactory.parseDictionary(realDictionary);
     }
 }

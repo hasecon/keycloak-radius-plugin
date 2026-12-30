@@ -17,6 +17,8 @@ import org.keycloak.models.PasswordPolicy;
 import org.keycloak.sessions.AuthenticationSessionModel;
 import org.keycloak.policy.PasswordPolicyManagerProvider;
 import org.keycloak.policy.PolicyError;
+import org.keycloak.events.Details;
+import org.keycloak.events.EventType;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.testng.annotations.BeforeMethod;
@@ -125,6 +127,16 @@ public class UpdateRadiusPasswordTest extends AbstractRadiusTest {
         verify(context).success();
         verify(subjectCredentialManager)
                 .updateStoredCredential(any(CredentialModel.class));
+    }
+
+    /** Keycloak deprecated UPDATE_PASSWORD; a changed credential is UPDATE_CREDENTIAL. */
+    @Test
+    public void changedPasswordIsReportedAsCredentialUpdate() {
+        updateRadiusPassword.processAction(context);
+
+        assertEquals(eventBuilder.getEvent().getType(), EventType.UPDATE_CREDENTIAL);
+        assertEquals(eventBuilder.getEvent().getDetails().get(Details.CREDENTIAL_TYPE),
+                RadiusCredentialModel.TYPE);
     }
 
 
