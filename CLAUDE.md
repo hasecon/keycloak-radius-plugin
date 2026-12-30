@@ -59,6 +59,7 @@ From inside `keycloak/`: `./init.sh` (once per Keycloak version), `./buildAndSta
 - **Providers are closed per session.** Keycloak calls `close()` on every provider at the end of each `KeycloakSession`. Handlers and servers are both factory and provider (`create()` returns `this`), so their `close()` must do nothing; shutting down belongs in `stop()` or the factory's `close()`. Keep per-request state out of their fields. The REST resource is the exception: a new instance per request.
 - **Set the realm on the session context** before looking up users or sessions (Keycloak 26 refuses otherwise).
 - **Integrity checks live in the guards, not in the library.** `radius/server/RadiusDatagramGuard` (UDP) and `RadSecFrameGuard` (TLS) run first on raw bytes: sender to `NasClient`, structure, Message-Authenticator, accounting Request Authenticator, duplicate cache (`RequestCache`), Status-Server, and signing of replies. `radius/wire` holds the byte-level code. A packet reaches the library decoder only after it passed.
+- **A request without an answer is reported to the guard.** When a handler gives up (queue full, waited too long, failure, upstream did not confirm), it writes an `UnansweredRequest`, so the guard forgets the pending entry and the device's retry is handled as a new request.
 - **Fail closed.** Rules that cannot be evaluated reject, configuration that would be open stops the start (`NasClientFactory`, `SecretPolicy`, `RadSecFactory`), an upstream that does not answer rejects.
 - **Nothing from a packet is trusted as an address.** Client IP in events is the socket address; Disconnect-Requests go to the authenticated source address or `coaAddress`.
 - **Values from packets go through `LogText.safe` before logging.** Never log packets, passwords or secrets.
@@ -67,18 +68,18 @@ From inside `keycloak/`: `./init.sh` (once per Keycloak version), `./buildAndSta
 ### Access-Request flow
 
 1. The guard accepts the datagram and attaches the `NasClient` (name, addresses, secret, realms, protocols).
-2. `AbstractThreadRequestHandler` hands the request to `RequestExecutor`, a fixed pool with a bounded queue; when it is full the request is dropped.
+2. `AbstractThreadRequestHandler` hands the request to `RequestExecutor`, a fixed pool with a bounded queue; when it is full, or the request waited more than 10 seconds, the request is dropped.
 3. `AuthHandler` runs two transactions (`KeycloakModelUtils.runJobInTransaction`): the first decides, the reply is sent after it commits, the second (`afterAuth`) writes the event and feeds brute force detection with the final `AuthOutcome`.
 4. `NasClientResolver` and `RadiusAuthProtocolFactory` select `PAPProtocol`, `CHAPProtocol` or `MSCHAPV2Protocol`, if the device allows it (PAP only by default; EAP is unsupported).
 5. `RadiusRealmResolver`: realm attribute from a dictionary provider, then `user@realm`, then the first realm of the device, then the only realm with an enabled `radius` client. The device must be allowed to use it.
 6. `AuthRequestInitialization` finds the client and user, refuses early (disabled, pending required action, expired password, lockout via `LoginAttempts`, second factor RADIUS cannot use), collects candidate passwords (session passwords, RADIUS credential, opt-in service account secret) and stores an `IRadiusUserInfoGetter` on the session; later code reads it through `KeycloakSessionUtils`.
 7. `AbstractAuthProtocol` verifies the password with OTP codes (validated and consumed through Keycloak's OTP provider and single-use store). Only PAP can check Keycloak, LDAP or Kerberos credentials; CHAP and MSCHAPv2 need a plaintext candidate.
 8. `handlers/attributes` adds reply attributes from parent groups, roles, the user and authorization resources. `AttributeRuleEvaluator` evaluates `REJECT_`, `ACCEPT_`, `COND_` and `REJECT_RADIUS`, so **a correct password can still end in Access-Reject**. Attributes missing from the dictionary are dropped (trace log).
-9. The proxy provider, if present, is asked; then `AcceptProof` adds the `Class` attribute to an Access-Accept.
+9. The proxy provider, if present, is asked, through `UpstreamLimit` (at most half of the request threads wait for upstream servers); then `AcceptProof` adds the `Class` attribute to an Access-Accept.
 
 ### Accounting
 
-`AccountingHandler` and `AccountingSessionManager` map Start/Stop to creating and removing Keycloak user sessions. A Start creates a session only with a valid `AcceptProof` (HMAC in `Class`, 5 minutes, same user and device) unless the device has `accountingRequiresLogin: false`. A failed request is not acknowledged. With `coa.useCoA` the disconnect plugin records the session and sends a Disconnect-Request when the Keycloak session ends.
+`AccountingHandler` and `AccountingSessionManager` map Start/Stop to creating and removing Keycloak user sessions. A Start creates a session only with a valid `AcceptProof` (HMAC in `Class`, 5 minutes, same user and device) unless the device has `accountingRequiresLogin: false`. A failed request is not acknowledged. With `coa.useCoA` the disconnect plugin records the session and sends a Disconnect-Request when the Keycloak session ends: through `DisconnectQueue` (its own small pool, one request per session), and from a sweep every minute that one cluster node at a time runs (`ClusterProvider.executeIfNotExecuted` around the whole sweep).
 
 ### Configuration and secrets
 

@@ -148,7 +148,7 @@ A packet from an address that is not listed is dropped without an answer.
 | `name` | `client-<n>` | appears in logs; must be unique |
 | `addresses` | required | IP addresses or CIDR ranges (IPv4 and IPv6). An address may belong to one client only |
 | `sharedSecret` | required | at least 16 characters, not a well-known default or a placeholder |
-| `realms` | any realm | realms this device may authenticate against. The first one is used when the request names none |
+| `realms` | any realm | realms this device may authenticate against, spelled exactly as in Keycloak (case sensitive). The first one is used when the request names none |
 | `protocols` | `["PAP"]` | `PAP`, `CHAP`, `MSCHAPV2` |
 | `requireMessageAuthenticator` | `true` | drop Access-Requests without a valid Message-Authenticator. Switch off only for a device that cannot send it, on a trusted network |
 | `accounting` | `true` | accept Accounting-Requests from this device |

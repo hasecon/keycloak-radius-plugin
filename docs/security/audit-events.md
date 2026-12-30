@@ -42,14 +42,20 @@ Messages worth alerting on. Repeats are rate limited where an attacker controls 
 
 | Level | Message starts with | Meaning |
 |---|---|---|
-| WARN | `RADIUS packet from <address> dropped: <reason>` | Reasons: the sender is not listed under `clients`; wrong Message-Authenticator; wrong Request Authenticator; it is malformed. Logged once a minute per address, repeats at debug level. A wrong authenticator usually means a secret mismatch; from an unknown address it can be probing |
+| WARN | `RADIUS packet from <address> dropped: <reason>` | Reasons: the sender is not listed under `clients`; wrong Message-Authenticator; wrong Request Authenticator; it is malformed. Logged once a minute per address and at most 20 times a minute in total, the rest at debug level; a line `<n> more RADIUS packets from other senders were dropped` gives the number that was left out. A wrong authenticator usually means a secret mismatch; from an unknown address it can be probing |
 | WARN | `RADIUS client "<name>" asked for realm ...` | a device tried a realm it is not bound to |
 | WARN | `RADIUS login refused: realm ... is disabled` | |
 | WARN | `Accounting ... ignored` / `Accounting Start ... creates no session` | accounting for an unknown or disabled realm, client or user, or without proof of a login |
 | WARN | `Rule ... names the RADIUS attribute ... which is not in the dictionary` | a rule could not be evaluated and was treated as a refusal: fix the attribute name |
 | WARN | `otpWithoutPassword is ignored for realm ...` | the realm has no brute force detection |
 | WARN | `RadSec connection from <address> refused` / `closed` | no or unknown client certificate, connection limit, malformed packet |
-| WARN | `RADIUS requests are being dropped: all ... handlers are busy` | overload or a flood; logged at most every 10 seconds |
+| WARN | `RADIUS requests are being dropped: ...` | overload or a flood: all handlers are busy, or requests wait longer than 10 seconds. Logged at most every 10 seconds |
+| WARN | `upstream RADIUS server "<name>" is not asked` | too many requests already wait for an upstream answer; the requests are rejected. Check that the upstream is reachable |
+| WARN | `RADIUS client "<name>": its first realm in radius.config, ..., does not exist` | a realm name under `clients` is misspelled (names are case sensitive) |
+| WARN | `RADIUS reply to <address> is not sent` | RadSec: a reply belonged to an older request with the same identifier |
+| WARN | `Disconnect-Requests wait for devices that do not answer` | the queue of Disconnect-Requests is full; new ones wait for the check that runs every minute |
+| WARN | `RADIUS session ... cannot be disconnected` | its device is no longer under `clients` or has no usable address |
+| WARN | `"Update Radius Password" is skipped for user ...` | the action is pending but no encryption key is configured |
 | ERROR | `the RADIUS password of ... cannot be used` | a stored RADIUS password cannot be decrypted: wrong or missing encryption key |
 | WARN (start) | `client "<name>" does not require Message-Authenticator` | a client is open to BlastRADIUS |
 | WARN (start) | `client "<name>" allows a legacy protocol` | CHAP or MSCHAPv2 is allowed |

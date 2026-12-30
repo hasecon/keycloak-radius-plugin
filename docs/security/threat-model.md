@@ -64,7 +64,8 @@ flowchart LR
 | R | A NAS spoofs `NAS-IP-Address` to mislead the audit trail | Events record the real socket address | (medium) |
 | I | A2 reads the password | PAP hides it only with MD5 and the shared secret. **Residual risk R1** | |
 | I | A1 learns whether a user exists | Unknown user, wrong password and locked account all give the same Access-Reject | |
-| D | A1 floods the port | Unlisted senders are dropped after a table lookup; work happens on a bounded pool with a bounded queue; duplicates are answered from a cache | H8 |
+| D | A1 floods the port | Unlisted senders are dropped after a table lookup; work happens on a bounded pool with a bounded queue, and a request that waited too long is dropped; duplicates are answered from a cache; warnings about dropped packets are capped per minute | H8 |
+| D | An upstream server does not answer and holds every request thread | At most half of the threads wait for upstream servers, and half of those for one upstream; beyond that the request is rejected without asking | H8, H11 |
 | D | A3 locks out other users by guessing their passwords | Keycloak's lockout applies as configured for the realm. **Residual risk R5** | K3 |
 | E | A3 guesses passwords or OTP codes | Keycloak brute force detection is consulted and fed; OTP codes are single use; OTP without password needs lockout | K3, K8, H5 |
 | E | A3 bypasses a restriction through a rule that fails open | Rules fail closed; reject rules are evaluated first | H2, H3, H4 |
@@ -103,7 +104,8 @@ flowchart LR
 
 | STRIDE | Threat | Measure | Finding |
 |---|---|---|---|
-| S, I | A4 makes Keycloak send signed packets to a host of its choice | Destination is the authenticated source address or the configured `coaAddress`, never `NAS-IP-Address` or DNS | H16 |
+| S, I | A4 makes Keycloak send signed packets to a host of its choice | Destination is the authenticated source address or the configured `coaAddress`, never `NAS-IP-Address` or DNS. One exception: open sessions recorded by 1.x hold a DNS name, which is looked up once after the upgrade and only used when the address belongs to a configured client | H16 |
+| D | Devices that do not answer Disconnect-Requests hold Keycloak's threads | Requests are sent by a small pool of their own with a bounded queue, one at a time per session; in a cluster one node checks the sessions | (medium) |
 | T | A4 ends sessions of another device, or creates sessions for arbitrary users | A device can only end its own sessions; an Accounting Start needs the proof of a recent login by that user through that device | (medium) |
 | I | Shared secrets in the session table | Column removed | H15 |
 

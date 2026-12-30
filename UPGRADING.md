@@ -39,7 +39,7 @@ If something is refused, the Keycloak log says which setting or rule caused it.
 | top-level `sharedSecret` trusted every address | refused. List the devices under `clients`, or set `"allowAnyClient": true` to keep the old behaviour (not recommended) |
 | `radiusIpAccess` | still read, with a deprecation warning. Move the entries to `clients` |
 | any secret | at least 16 characters; `secret`, `radsec`, `testing123` and similar defaults, and placeholders such as `changeme`, are refused |
-| the request chose the realm | a device can only use the realms listed for it; the first one is its default |
+| the request chose the realm | a device can only use the realms listed for it; the first one is its default. Realm names are compared exactly, including upper and lower case |
 | packets from unknown addresses were answered | dropped without an answer |
 | PAP, CHAP and MSCHAPv2 everywhere | PAP only. Allow others per device: `"protocols": ["PAP", "MSCHAPV2"]` |
 
@@ -63,7 +63,10 @@ openssl rand -base64 32    # -> "credentialEncryptionKey", or the variable RADIU
 - The action "Update Radius Password" is only registered when a device allows CHAP or
   MSCHAPv2. Remove it as pending required action from users in realms that use PAP only: a
   pending required action now blocks a RADIUS login.
-- The RADIUS password must satisfy the realm password policy and expires with it.
+- The RADIUS password must satisfy the realm password policy and expires with it. A password
+  stored by 1.x has no date: its age counts from its first use under 2.0.
+- Without a key no RADIUS password can be stored. A pending "Update Radius Password" is then
+  skipped at a web login, with a warning in the log, instead of failing the login.
 - MSCHAPv2 is refused when the Java runtime does not provide DES (it used to be accepted).
 
 ## 2. Message-Authenticator
@@ -126,6 +129,10 @@ arbitrary: the first realm of the device is used, or the request is refused.
   ```
   and roles or groups point at them with `RadiusProxyUpstream = campus`. The address must be
   a literal IP address.
+- At most half of the request handlers wait for upstream servers at the same time, and at
+  most half of those for one upstream. Beyond that the upstream is not asked: an
+  Access-Request is rejected, and a warning names the upstream. An upstream that does not
+  answer can therefore no longer stop logins that do not use it.
 - The attributes `AccessRequestAddress`, `AccessRequestSecret`, `AccountingRequestAddress` and
   `AccountingRequestSecret` are no longer used. While one is still present, the login is
   rejected. Remove them: they hold a secret that every realm administrator can read.
@@ -143,11 +150,19 @@ arbitrary: the first realm of the device is used, or the request is refused.
 ## 7. Disconnect-Messages and the REST API
 
 - The table of the disconnect plugin is migrated when Keycloak starts: the column with the
-  shared secret is dropped, columns are widened, indexes are added and the foreign keys to
-  Keycloak tables are removed.
+  shared secret is dropped, columns are widened (the user id to 255 characters, for users
+  from a user federation), indexes are added and the foreign keys to Keycloak tables are
+  removed.
+- 1.x recorded the device of a session under its reverse DNS name. Sessions that are still
+  open are rewritten once, at the first check after the upgrade: the name is looked up, and
+  when the address belongs to a device under `clients` the record gets that address and
+  client. Other open sessions of 1.x cannot be disconnected; the log says how many.
 - A Disconnect-Request is sent once, to the address the accounting came from or to the
   `coaAddress` of the client. The `NAS-IP-Address` in the packet is no longer used as
-  destination, and reverse DNS is not consulted.
+  destination, and reverse DNS is not consulted. Requests are sent by four threads; when
+  devices do not answer and 256 requests wait, new ones are left to the check that runs
+  every minute.
+- In a cluster, one node at a time checks the sessions.
 - Ended sessions are deleted after `coa.retention` (default `P30D`).
 - A device can only end the sessions it started.
 - REST API under `/realms/<realm>/radius/`:
@@ -170,7 +185,8 @@ arbitrary: the first realm of the device is used, or the request is refused.
 ```
 
 - `trustedCertificates` and at least one entry under `clients` are required. A device is
-  matched on a subjectAltName (DNS name or IP address; not the common name, no wildcards) or
+  matched on a subjectAltName (DNS name or IP address in any spelling; not the common name,
+  no wildcards) or
   on a SHA-256 certificate fingerprint.
 - Issue a client certificate to every device.
 - TLS 1.3 and 1.2 with AEAD cipher suites only. Devices limited to TLS 1.0/1.1 or CBC suites
@@ -192,8 +208,10 @@ arbitrary: the first realm of the device is used, or the request is refused.
 ## 10. Load
 
 Requests are handled by a fixed number of threads with a bounded queue. Under overload,
-requests are dropped (the device retries) instead of exhausting Keycloak. Duplicate requests
-are answered from a cache for 30 seconds (RFC 5080). Status-Server requests are answered.
+requests are dropped (the device retries) instead of exhausting Keycloak; a request that
+waited more than 10 seconds is dropped too, because the device has given up on it by then.
+Duplicate requests are answered from a cache for 30 seconds (RFC 5080). Status-Server
+requests are answered.
 
 ## 11. Packaging
 
@@ -211,9 +229,11 @@ are answered from a cache for 30 seconds (RFC 5080). Status-Server requests are 
 - `IRadiusProxyProvider.proxy(session, ctx, answer)` is replaced by
   `prepare(session, ctx)`, which returns an `IUpstreamCall`; the call runs outside the
   database transaction and its result decides the answer. Proxy endpoint providers return the
-  name of an upstream instead of an address and a secret.
+  name of an upstream instead of an address and a secret. `IUpstreamCall.upstream()` names
+  the server that is asked; calls are limited per name.
 - `IRadiusCOAProvider.logout(...)` returns a `Runnable` with the network part of the work,
   which the caller runs after the transaction has been committed.
+- `RadiusClusterAwareScheduledTaskRunner` is removed.
 - `IRadiusServerProvider` has a `stop()` method; the `coa` client package
   (`RadiusCoAClient` and its helpers) is replaced by `radius.client`.
 - Providers that are both factory and provider must make `close()` a no-op: Keycloak closes
