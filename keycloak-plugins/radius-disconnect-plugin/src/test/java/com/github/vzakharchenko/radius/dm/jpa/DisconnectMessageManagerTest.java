@@ -171,4 +171,38 @@ public class DisconnectMessageManagerTest extends AbstractJPATest {
         order.verify(entityManager).createQuery(contains("DisconnectMessageModel"));
         verify(delete, times(3)).executeUpdate();
     }
+
+    /**
+     * A record the device answered before (ACK or NAK) has no attempt count. When the device
+     * keeps reporting on the session and then stops answering, counting must still work.
+     */
+    @Test
+    public void attemptOnARecordTheDeviceAnsweredBefore() {
+        DMKeycloakEndModel answered = new DMKeycloakEndModel();
+        answered.setEndStatus("NAK");
+        when(typedQuery.getResultList()).thenReturn(Arrays.asList(answered));
+        disconnectMessageManager.increaseEndAttempts(new DisconnectMessageModel(), "silent");
+        verify(entityManager).persist(answered);
+        assertEquals(answered.getAttempts().intValue(), 1);
+    }
+
+    @Test
+    public void recordsOfVersion1AreFoundByTheirMissingClient() {
+        DisconnectMessageModel legacy = new DisconnectMessageModel();
+        when(typedQuery.getResultList()).thenReturn(Arrays.asList(legacy));
+        assertEquals(disconnectMessageManager.getActiveSessionsWithoutClient(),
+                List.of(legacy));
+        verify(entityManager).createQuery(contains("dmm.nasClient is null"), any());
+    }
+
+    @Test
+    public void deviceIsSetOnARecord() {
+        DisconnectMessageModel legacy = new DisconnectMessageModel();
+        legacy.setAddress("nas1.example.org");
+        when(entityManager.find(DisconnectMessageModel.class, "id")).thenReturn(legacy);
+        disconnectMessageManager.assignDevice("id", "10.0.0.5", "wlc");
+        assertEquals(legacy.getAddress(), "10.0.0.5");
+        assertEquals(legacy.getNasClient(), "wlc");
+        disconnectMessageManager.assignDevice("deleted meanwhile", "10.0.0.5", "wlc");
+    }
 }

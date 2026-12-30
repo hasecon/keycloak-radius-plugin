@@ -14,6 +14,12 @@ public interface DmTableManager {
 
     List<DisconnectMessageModel> getAllActiveSessions();
 
+    /** The open records made by version 1.x, which did not record the client of a session. */
+    List<DisconnectMessageModel> getActiveSessionsWithoutClient();
+
+    /** Sets the address of the device and its client on a record made by version 1.x. */
+    void assignDevice(String id, String address, String nasClient);
+
     /** One page of the active sessions of a Called-Station-Id, oldest first. */
     List<DisconnectMessageModel> getAllActiveSessions(String realmId,
                                                       String calledStationId,

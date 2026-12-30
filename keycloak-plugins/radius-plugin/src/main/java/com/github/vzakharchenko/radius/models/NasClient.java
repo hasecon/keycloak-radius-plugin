@@ -72,9 +72,12 @@ public final class NasClient {
         return Set.copyOf(realms);
     }
 
+    /**
+     * @param realmName the name of a realm, spelled as Keycloak has it: realm names are case
+     *                  sensitive, here as in Keycloak
+     */
     public boolean allowsRealm(String realmName) {
-        return realms.isEmpty() || realmName != null
-                && realms.stream().anyMatch(realmName::equalsIgnoreCase);
+        return realms.isEmpty() || realmName != null && realms.contains(realmName);
     }
 
     /**

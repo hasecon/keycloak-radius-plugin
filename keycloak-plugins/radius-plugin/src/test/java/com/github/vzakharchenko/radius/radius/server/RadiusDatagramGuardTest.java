@@ -318,4 +318,50 @@ public class RadiusDatagramGuardTest extends AbstractRadiusTest {
     protected List<? extends Object> resetMock() {
         return List.of();
     }
+
+    private static UnansweredRequest unanswered(byte[] request) {
+        return UnansweredRequest.from(STRICT, RadiusWire.identifier(request),
+                RadiusWire.authenticator(request));
+    }
+
+    /**
+     * A request that was dropped, or could not be handled, gets no reply. The device sends it
+     * again, and that retransmission must be handled: it is not a repeat of a request that is
+     * still in progress.
+     */
+    @Test
+    public void unansweredRequestIsHandledWhenItIsSentAgain() {
+        byte[] request = signedAccessRequest(7, STRICT_SECRET);
+        assertNotNull(receive(auth, STRICT, request));
+        assertNull(receive(auth, STRICT, request), "in progress: ignore");
+
+        auth.writeOutbound(unanswered(request));
+        assertNull(sent(auth), "nothing goes to the device");
+        assertNotNull(receive(auth, STRICT, request), "handled as a new request");
+    }
+
+    @Test
+    public void answeredRequestStaysOnRecord() {
+        byte[] request = signedAccessRequest(7, STRICT_SECRET);
+        assertNotNull(receive(auth, STRICT, request));
+        byte[] reply = send(auth, STRICT, libraryReply(2, 7, STRICT_SECRET, REQUEST_AUTH));
+
+        auth.writeOutbound(unanswered(request));
+        assertNull(receive(auth, STRICT, request), "not handled twice");
+        assertEquals(sent(auth), reply);
+    }
+
+    @Test
+    public void newerRequestWithTheSameIdentifierStaysOnRecord() {
+        byte[] older = signedAccessRequest(7, STRICT_SECRET);
+        byte[] otherAuth = REQUEST_AUTH.clone();
+        otherAuth[0] ^= 0x55;
+        byte[] newer = MessageAuthenticator.signFirst(packet(1, 7, otherAuth,
+                attribute(1, "alice")), bytes(STRICT_SECRET), otherAuth);
+        assertNotNull(receive(auth, STRICT, older));
+        assertNotNull(receive(auth, STRICT, newer));
+
+        auth.writeOutbound(unanswered(older));
+        assertNull(receive(auth, STRICT, newer), "the newer request is still in progress");
+    }
 }

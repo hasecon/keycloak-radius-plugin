@@ -9,6 +9,7 @@ import com.github.vzakharchenko.radius.password.RadiusCredentialModel;
 import com.github.vzakharchenko.radius.password.UpdateRadiusPassword;
 import com.github.vzakharchenko.radius.providers.IRadiusDictionaryProvider;
 import com.github.vzakharchenko.radius.providers.IRadiusServiceProvider;
+import org.keycloak.common.util.Time;
 import org.keycloak.credential.CredentialModel;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
@@ -21,7 +22,6 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.stream.Collectors;
 
 public final class RadiusHelper {
 
@@ -99,25 +99,41 @@ public final class RadiusHelper {
     }
 
     /**
+     * A RADIUS password stored by version 1.x has no date. Where the realm limits the age of
+     * passwords, the age of such a password counts from its first use under this version: it
+     * is neither refused at once nor accepted for ever.
+     */
+    private static boolean isTooOld(RealmModel realm, UserModel userModel,
+                                    CredentialModel stored) {
+        if (stored.getCreatedDate() == null && PasswordExpiry.limitsAge(realm)) {
+            stored.setCreatedDate(Time.currentTimeMillis());
+            userModel.credentialManager().updateStoredCredential(stored);
+        }
+        return PasswordExpiry.isExpired(realm, stored);
+    }
+
+    private static boolean mustChange(UserModel userModel) {
+        return userModel.getRequiredActionsStream()
+                .anyMatch(rAction -> Objects.equals(rAction,
+                        UpdateRadiusPassword.RADIUS_UPDATE_PASSWORD) ||
+                        Objects.equals(rAction,
+                                UserModel.RequiredAction.UPDATE_PASSWORD.name()));
+    }
+
+    /**
      * @param realm the realm whose password policy limits the age of the RADIUS password, or
      *              null to leave the age unchecked
      * @return the RADIUS password of the user, or null if there is none that may be used
      */
     public static String getCurrentPassword(RealmModel realm, UserModel userModel) {
-        List<CredentialModel> credentials = userModel.credentialManager()
+        CredentialModel stored = userModel.credentialManager()
                 .getStoredCredentialsByTypeStream(RadiusCredentialModel.TYPE)
-                .collect(Collectors.toList());
-        boolean mustChange = userModel.getRequiredActionsStream()
-                .anyMatch(rAction -> Objects.equals(rAction,
-                        UpdateRadiusPassword.RADIUS_UPDATE_PASSWORD) ||
-                        Objects.equals(rAction,
-                                UserModel.RequiredAction.UPDATE_PASSWORD.name()));
-        if (mustChange || credentials.isEmpty()
-                || PasswordExpiry.isExpired(realm, credentials.getFirst())) {
+                .findFirst().orElse(null);
+        if (stored == null || mustChange(userModel) || isTooOld(realm, userModel, stored)) {
             return null;
         }
         try {
-            return RadiusCredentialModel.createFromCredentialModel(credentials.getFirst())
+            return RadiusCredentialModel.createFromCredentialModel(stored)
                     .getSecret().getPassword();
         } catch (IllegalStateException e) {
             // fail closed: without the password there is nothing to compare with

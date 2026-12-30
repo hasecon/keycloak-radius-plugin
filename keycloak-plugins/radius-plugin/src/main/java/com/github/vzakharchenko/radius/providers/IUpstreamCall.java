@@ -16,4 +16,12 @@ public interface IUpstreamCall {
      * @return the answer to send to the device; null if nothing may be sent
      */
     RadiusPacket send(RadiusPacket localAnswer);
+
+    /**
+     * @return the name of the upstream server that is asked. Calls to one server share a
+     * limit, so a server that does not answer cannot hold up the calls to the others.
+     */
+    default String upstream() {
+        return "";
+    }
 }

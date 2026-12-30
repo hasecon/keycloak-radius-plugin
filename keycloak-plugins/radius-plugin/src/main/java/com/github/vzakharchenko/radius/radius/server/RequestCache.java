@@ -104,6 +104,20 @@ public final class RequestCache {
         return entry;
     }
 
+    /**
+     * Forgets a request that ends without a reply, so its retransmission is handled as a new
+     * request. A request that was answered, or that another request with the same identifier
+     * has replaced, stays.
+     */
+    public void forget(UnansweredRequest unanswered) {
+        Key key = new Key(unanswered.getPeer(), unanswered.getIdentifier());
+        Entry entry = entries.get(key);
+        if (entry != null && entry.response == null
+                && unanswered.isFor(entry.requestAuthenticator)) {
+            entries.remove(key);
+        }
+    }
+
     public int size() {
         return entries.size();
     }

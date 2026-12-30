@@ -2,6 +2,7 @@ package com.github.vzakharchenko.radius.radius.handlers;
 
 import com.github.vzakharchenko.radius.providers.IRadiusProxyProvider;
 import com.github.vzakharchenko.radius.providers.IUpstreamCall;
+import com.github.vzakharchenko.radius.radius.server.UnansweredRequest;
 import io.netty.channel.ChannelHandlerContext;
 import org.jboss.logging.Logger;
 import org.keycloak.Config;
@@ -62,7 +63,8 @@ public abstract class AbstractHandler<T extends Provider>
         }
         boolean accessRequest = msg.getRequest() instanceof AccessRequest;
         try {
-            RadiusPacket proxied = call.send(answer);
+            // bounded: a silent upstream server must not take all request threads
+            RadiusPacket proxied = UpstreamLimit.shared().call(call, answer);
             return proxied == null && accessRequest ? reject(msg) : proxied;
         } catch (RuntimeException e) {
             LOGGER.error("RADIUS proxy failed", e);
@@ -82,6 +84,8 @@ public abstract class AbstractHandler<T extends Provider>
     protected void send(ChannelHandlerContext ctx, RequestCtx msg, RadiusPacket finalAnswer) {
         if (finalAnswer == null) {
             LOGGER.warn("No answer is sent: the upstream RADIUS server did not confirm");
+            // the device sends the request again; that must not be taken for a repeat
+            UnansweredRequest.signal(ctx, msg);
             return;
         }
         msg.getRequest().getAttributes(PROXY_STATE).forEach(finalAnswer::addAttribute);

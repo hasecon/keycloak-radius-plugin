@@ -15,9 +15,11 @@ import com.github.vzakharchenko.radius.radius.handlers.session.RadiusAccountStat
 import com.github.vzakharchenko.radius.radius.holder.IRadiusUserInfo;
 import org.jboss.logging.Logger;
 import org.keycloak.Config;
+import org.keycloak.cluster.ClusterProvider;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.KeycloakSessionFactory;
 import org.keycloak.models.utils.KeycloakModelUtils;
+import org.keycloak.services.scheduled.ScheduledTaskRunner;
 import org.keycloak.timer.TimerProvider;
 import org.tinyradius.packet.AccountingRequest;
 
@@ -33,7 +35,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Keeps a record of the RADIUS sessions that accounting reports, and tells the device to end
  * a session whose Keycloak session is gone: when the device reports on it, and once a minute
- * for all sessions on record.
+ * for all sessions on record. In a cluster that check runs on one node at a time.
  */
 public class RadiusLogout implements IRadiusCOAProvider,
         IRadiusCOAProviderFactory<IRadiusCOAProvider> {
@@ -46,16 +48,27 @@ public class RadiusLogout implements IRadiusCOAProvider,
 
     private static final Logger LOGGER = Logger.getLogger(RadiusLogout.class);
     private static final long SWEEP_INTERVAL_MILLIS = 60_000L;
+    /**
+     * How long the cluster keeps the check reserved for the node that runs it, if that node
+     * does not finish or dies. Longer than a check can take when no device answers.
+     */
+    private static final int SWEEP_LOCK_SECONDS = 900;
 
     private final AtomicBoolean sweeping = new AtomicBoolean();
-    /** Disconnect-Requests wait for the device; they must not hold up anybody else. */
-    private final ExecutorService worker = Executors.newSingleThreadExecutor(runnable -> {
-        Thread thread = new Thread(runnable, "radius-disconnect");
+    /**
+     * The check of all sessions has a thread of its own: it may wait minutes for devices that
+     * do not answer, and must not hold up the request for a session a device just reported.
+     */
+    private final ExecutorService sweeper = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "radius-disconnect-sweep");
         thread.setDaemon(true);
         return thread;
     });
+    private final DisconnectQueue queue = new DisconnectQueue(this::send);
     private KeycloakSessionFactory sessionFactory;
     private DisconnectSender sender;
+    /** Only used on the sweeper thread. */
+    private boolean legacyRecordsConverted;
 
     @Override
     public IRadiusCOAProvider create(KeycloakSession session) {
@@ -74,7 +87,7 @@ public class RadiusLogout implements IRadiusCOAProvider,
     protected void checkSessions(KeycloakSession session) {
         if (sweeping.compareAndSet(false, true)) {
             try {
-                worker.execute(this::sweep);
+                sweeper.execute(this::sweep);
             } catch (RejectedExecutionException e) {
                 sweeping.set(false);
                 LOGGER.debug("the check of RADIUS sessions is not started: shutting down", e);
@@ -82,24 +95,50 @@ public class RadiusLogout implements IRadiusCOAProvider,
         }
     }
 
-    /** Ends sessions whose Keycloak session is gone, then deletes old records. */
+    /**
+     * Runs the check on this node, unless another node of the cluster is running it. The
+     * cluster lock is held until the check is done, so two nodes never send requests for the
+     * same sessions at the same time. The session here only gives access to the lock; the
+     * check opens its own transactions and sends without one.
+     */
     protected void sweep() {
-        try {
-            List<DisconnectJob> jobs = KeycloakModelUtils.runJobInTransactionWithResult(
-                    sessionFactory, this::expiredSessions);
-            jobs.forEach(sender::execute);
-            Instant endedBefore = Instant.now().minus(RadiusConfigHelper
-                    .getCoASettings().getRetention());
-            int purged = KeycloakModelUtils.runJobInTransactionWithResult(sessionFactory,
-                    session -> new DisconnectMessageManager(session)
-                            .purgeEndedSessions(endedBefore));
-            if (purged > 0) {
-                LOGGER.infof("Removed %d ended RADIUS sessions from the record", purged);
+        try (KeycloakSession session = sessionFactory.create()) {
+            boolean ranHere = session.getProvider(ClusterProvider.class)
+                    .executeIfNotExecuted(CLEAR_SESSIONS_TASK, SWEEP_LOCK_SECONDS, () -> {
+                        sweepOnThisNode();
+                        return null;
+                    }).isExecuted();
+            if (!ranHere) {
+                LOGGER.debug("another cluster node is checking the RADIUS sessions");
             }
         } catch (RuntimeException e) {
             LOGGER.error("the check of RADIUS sessions failed", e);
         } finally {
             sweeping.set(false);
+        }
+    }
+
+    /** The sender is set in postInit, after the queue exists. */
+    private void send(DisconnectJob job) {
+        sender.execute(job);
+    }
+
+    /** Ends sessions whose Keycloak session is gone, then deletes old records. */
+    private void sweepOnThisNode() {
+        if (!legacyRecordsConverted) {
+            LegacyRecords.convert(sessionFactory);
+            legacyRecordsConverted = true;
+        }
+        List<DisconnectJob> jobs = KeycloakModelUtils.runJobInTransactionWithResult(
+                sessionFactory, this::expiredSessions);
+        jobs.forEach(queue::send);
+        Instant endedBefore = Instant.now().minus(RadiusConfigHelper
+                .getCoASettings().getRetention());
+        int purged = KeycloakModelUtils.runJobInTransactionWithResult(sessionFactory,
+                session -> new DisconnectMessageManager(session)
+                        .purgeEndedSessions(endedBefore));
+        if (purged > 0) {
+            LOGGER.infof("Removed %d ended RADIUS sessions from the record", purged);
         }
     }
 
@@ -126,13 +165,9 @@ public class RadiusLogout implements IRadiusCOAProvider,
 
     private void timerSessions(KeycloakSession session) {
         TimerProvider provider = session.getProvider(TimerProvider.class);
-        provider.schedule(
-                new RadiusClusterAwareScheduledTaskRunner(
-                        session.getKeycloakSessionFactory(),
-                        this::checkSessions,
-                        CLEAR_SESSIONS_TASK,
-                        SWEEP_INTERVAL_MILLIS),
-                SWEEP_INTERVAL_MILLIS, CLEAR_SESSIONS_TASK);
+        // every node starts its timer; which node does the work is settled in sweep()
+        provider.schedule(new ScheduledTaskRunner(session.getKeycloakSessionFactory(),
+                this::checkSessions), SWEEP_INTERVAL_MILLIS, CLEAR_SESSIONS_TASK);
     }
 
     @Override
@@ -145,7 +180,8 @@ public class RadiusLogout implements IRadiusCOAProvider,
     /** Called once, when Keycloak stops; not at the end of a session. */
     @Override
     public void close() {
-        worker.shutdownNow();
+        sweeper.shutdownNow();
+        queue.close();
     }
 
     @Override
@@ -241,15 +277,8 @@ public class RadiusLogout implements IRadiusCOAProvider,
             return null;
         }
         DisconnectJob job = sender.prepare(session, dm);
-        return job == null ? null : () -> submit(job);
-    }
-
-    private void submit(DisconnectJob job) {
-        try {
-            worker.execute(() -> sender.execute(job));
-        } catch (RejectedExecutionException e) {
-            LOGGER.debug("Disconnect-Request not sent: shutting down", e);
-        }
+        // a device that keeps reporting on the session gets one request at a time
+        return job == null ? null : () -> queue.submit(job);
     }
 
     // use for testing only

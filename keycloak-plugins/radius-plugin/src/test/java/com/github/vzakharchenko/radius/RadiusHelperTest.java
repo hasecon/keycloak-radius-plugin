@@ -321,4 +321,43 @@ public class RadiusHelperTest extends AbstractRadiusTest {
     protected List<? extends Object> resetMock() {
         return null;
     }
+
+    /**
+     * Version 1.x stored RADIUS passwords without a date. Under an expire-password policy
+     * such a password is not refused on the day of the upgrade: its age counts from its first
+     * use.
+     */
+    @Test
+    public void undatedPasswordOf1xIsDatedAtItsFirstUse() {
+        PasswordPolicy policy = mock(PasswordPolicy.class);
+        when(policy.getDaysToExpirePassword()).thenReturn(30);
+        when(realmModel.getPasswordPolicy()).thenReturn(policy);
+        CredentialModel undated = ModelBuilder.createCredentialModel(null);
+        when(subjectCredentialManager
+                .getStoredCredentialsByTypeStream(RadiusCredentialModel.TYPE))
+                .thenAnswer(i -> Stream.of(undated));
+        long before = System.currentTimeMillis();
+
+        assertEquals(RadiusHelper.getCurrentPassword(realmModel, userModel), "secret");
+        verify(subjectCredentialManager).updateStoredCredential(undated);
+        assertTrue(undated.getCreatedDate() >= before);
+
+        // from here on it ages like any other password
+        assertEquals(RadiusHelper.getCurrentPassword(realmModel, userModel), "secret");
+        verify(subjectCredentialManager).updateStoredCredential(undated);
+    }
+
+    @Test
+    public void undatedPasswordIsLeftAloneWithoutAnExpiryPolicy() {
+        PasswordPolicy policy = mock(PasswordPolicy.class);
+        when(policy.getDaysToExpirePassword()).thenReturn(-1);
+        when(realmModel.getPasswordPolicy()).thenReturn(policy);
+        CredentialModel undated = ModelBuilder.createCredentialModel(null);
+        when(subjectCredentialManager
+                .getStoredCredentialsByTypeStream(RadiusCredentialModel.TYPE))
+                .thenAnswer(i -> Stream.of(undated));
+        assertEquals(RadiusHelper.getCurrentPassword(realmModel, userModel), "secret");
+        verify(subjectCredentialManager, never()).updateStoredCredential(any());
+        assertNull(undated.getCreatedDate());
+    }
 }

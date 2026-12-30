@@ -201,4 +201,14 @@
             <column name="CREATED_DATE"/>
         </createIndex>
     </changeSet>
+
+    <!--
+      A user of a user federation that is not imported has an id of the form
+      "f:<component id>:<external id>", longer than the 36 characters of a Keycloak user id.
+    -->
+    <changeSet author="hasecon" id="dm-2.0.0-user-id">
+        <modifyDataType tableName="RADIUS_DM_SESSION" columnName="USER_ID" newDataType="VARCHAR(255)"/>
+        <!-- MySQL and MariaDB drop NOT NULL when the type of a column changes -->
+        <addNotNullConstraint tableName="RADIUS_DM_SESSION" columnName="USER_ID" columnDataType="VARCHAR(255)"/>
+    </changeSet>
 </databaseChangeLog>

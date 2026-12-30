@@ -53,34 +53,46 @@ public class UpdateRadiusPassword implements RequiredActionProvider,
                                 RadiusCredentialProviderFactory.RADIUS_PROVIDER_ID);
     }
 
+    /**
+     * Makes the user choose a new RADIUS password at a web login when the old one is older
+     * than the realm allows. Only the date of the stored password is read: the password stays
+     * encrypted, so a missing or changed key cannot break the web login here.
+     */
     @Override
     public void evaluateTriggers(RequiredActionContext context) {
         int daysToExpirePassword = context.getRealm().getPasswordPolicy()
                 .getDaysToExpirePassword();
-        if (daysToExpirePassword != -1) {
-            IRadiusCredentialProvider passwordProvider = getProvider(context);
-            CredentialModel password = passwordProvider
-                    .getPassword(context.getRealm(), context.getUser());
-            if (password != null) {
-                if (password.getCreatedDate() == null) {
-                    context.getUser().addRequiredAction(getId());
-                    LOGGER.debug("User is required to update Mikrotik password");
-                } else {
-                    long timeElapsed = Time.toMillis(Time.currentTime()) - password
-                            .getCreatedDate();
-                    long timeToExpire = TimeUnit.DAYS.toMillis(daysToExpirePassword);
-
-                    if (timeElapsed > timeToExpire) {
-                        context.getUser().addRequiredAction(getId());
-                        LOGGER.debug("User is required to update password");
-                    }
-                }
-            }
+        if (daysToExpirePassword == -1 || !RadiusCredentialModel.canStore()) {
+            // without the key no new password can be stored: do not ask for one
+            return;
         }
+        boolean tooOld = context.getUser().credentialManager()
+                .getStoredCredentialsByTypeStream(RadiusCredentialModel.TYPE).limit(1)
+                .anyMatch(stored -> isTooOld(stored, daysToExpirePassword));
+        if (tooOld) {
+            context.getUser().addRequiredAction(getId());
+            LOGGER.debug("User is required to update the RADIUS password");
+        }
+    }
+
+    private static boolean isTooOld(CredentialModel stored, int daysToExpirePassword) {
+        Long created = stored.getCreatedDate();
+        return created == null || Time.currentTimeMillis() - created
+                > TimeUnit.DAYS.toMillis(daysToExpirePassword);
     }
 
     @Override
     public void requiredActionChallenge(RequiredActionContext context) {
+        if (!RadiusCredentialModel.canStore()) {
+            // the action cannot be completed; asking anyway would keep the user out of every
+            // application of the realm
+            LOGGER.warnf("\"Update Radius Password\" is skipped for user %s: radius.config "
+                    + "has no key for RADIUS passwords (\"credentialEncryptionKey\" or "
+                    + "RADIUS_CREDENTIAL_KEY), so none can be stored",
+                    context.getUser().getUsername());
+            context.ignore();
+            return;
+        }
         Response challenge = context.form()
                 .setAttribute(USERNAME, context.getAuthenticationSession()
                         .getAuthenticatedUser().getUsername())

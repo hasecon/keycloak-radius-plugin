@@ -25,7 +25,8 @@ import java.security.MessageDigest;
  *     <li>drops packets from peers that are not configured, malformed packets and requests
  *     that fail their integrity check (Message-Authenticator, Request Authenticator), all
  *     before any expensive work is done;</li>
- *     <li>answers a retransmitted request with the reply that was already sent;</li>
+ *     <li>answers a retransmitted request with the reply that was already sent, and ignores
+ *     it while the request is still being handled;</li>
  *     <li>puts a Message-Authenticator in front of every Access-Accept, -Reject and
  *     -Challenge (BlastRADIUS, CVE-2024-3596);</li>
  *     <li>answers Status-Server (RFC 5997).</li>
@@ -165,6 +166,11 @@ public class RadiusDatagramGuard extends ChannelDuplexHandler {
 
     @Override
     public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) {
+        if (msg instanceof UnansweredRequest unanswered) {
+            cache.forget(unanswered);
+            promise.setSuccess();
+            return;
+        }
         if (!(msg instanceof DatagramPacket)) {
             ctx.write(msg, promise);
             return;

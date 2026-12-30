@@ -193,4 +193,22 @@ public class RadSecFactoryTest {
         wlc.setProtocols(List.of("EAP"));
         refused(model(wlc), "unknown protocol");
     }
+
+    /**
+     * Java spells the address in a certificate out in full ("2001:db8:0:0:0:0:0:1"); an
+     * operator writes "2001:db8::1". Both are the same device.
+     */
+    @Test
+    public void ipAddressOfACertificateMatchesInAnySpelling() {
+        RadSecSettings settings = create(model(client("v6", "2001:DB8::1"),
+                client("v4", "192.0.2.7")));
+        RadSecClient v6 = settings.findClient(List.of("2001:db8:0:0:0:0:0:1"), "00");
+        assertNotNull(v6);
+        assertEquals(v6.getNasClient().getName(), "v6");
+        assertNotNull(settings.findClient(List.of("2001:0db8:0000:0000:0000:0000:0000:0001"),
+                "00"));
+        assertEquals(settings.findClient(List.of("192.0.2.7"), "00").getNasClient().getName(),
+                "v4");
+        assertNull(settings.findClient(List.of("2001:db8:0:0:0:0:0:2"), "00"));
+    }
 }

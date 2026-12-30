@@ -19,13 +19,24 @@ public final class PasswordExpiry {
     private PasswordExpiry() {
     }
 
+    private static int maxDays(RealmModel realm) {
+        PasswordPolicy policy = realm == null ? null : realm.getPasswordPolicy();
+        return policy == null ? -1 : policy.getDaysToExpirePassword();
+    }
+
+    /**
+     * @return true if the realm limits the age of passwords
+     */
+    public static boolean limitsAge(RealmModel realm) {
+        return maxDays(realm) >= 0;
+    }
+
     /**
      * @return true if the realm limits the age of passwords and this one is older, or has no
      * known age
      */
     public static boolean isExpired(RealmModel realm, CredentialModel credential) {
-        PasswordPolicy policy = realm == null ? null : realm.getPasswordPolicy();
-        int days = policy == null ? -1 : policy.getDaysToExpirePassword();
+        int days = maxDays(realm);
         if (days < 0 || credential == null) {
             return false;
         }

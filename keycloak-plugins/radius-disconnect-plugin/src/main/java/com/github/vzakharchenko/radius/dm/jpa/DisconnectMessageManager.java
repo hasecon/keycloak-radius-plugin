@@ -21,6 +21,11 @@ public class DisconnectMessageManager implements DmTableManager {
             "DMClientEndModel", "DisconnectMessageModel");
     public static final String SELECT_DMM_FROM_DISCONNECT_MESSAGE_MODEL_DMM =
             "SELECT dmm FROM DisconnectMessageModel dmm ";
+    /** The records with their two "ended" rows, which are absent while a session is open. */
+    private static final String SELECT_WITH_END_DATES =
+            SELECT_DMM_FROM_DISCONNECT_MESSAGE_MODEL_DMM
+                    + " left join DMKeycloakEndModel kem on (dmm.id=kem.id)"
+                    + " left join DMClientEndModel cem on (dmm.id=cem.id) ";
     private final EntityManager em;
 
     public DisconnectMessageManager(KeycloakSession session) {
@@ -62,12 +67,27 @@ public class DisconnectMessageManager implements DmTableManager {
     @Override
     public List<DisconnectMessageModel> getAllActiveSessions() {
         TypedQuery<DisconnectMessageModel> query = em.
-                createQuery(SELECT_DMM_FROM_DISCONNECT_MESSAGE_MODEL_DMM +
-                                " left join DMKeycloakEndModel kem on (dmm.id=kem.id)" +
-                                " left join DMClientEndModel cem on (dmm.id=cem.id) " +
+                createQuery(SELECT_WITH_END_DATES +
                                 "WHERE kem.endDate is null and cem.endDate is null",
                         DisconnectMessageModel.class);
         return query.getResultList();
+    }
+
+    @Override
+    public List<DisconnectMessageModel> getActiveSessionsWithoutClient() {
+        return em.createQuery(SELECT_WITH_END_DATES +
+                        "WHERE kem.endDate is null and cem.endDate is null" +
+                        " and dmm.nasClient is null",
+                DisconnectMessageModel.class).getResultList();
+    }
+
+    @Override
+    public void assignDevice(String id, String address, String nasClient) {
+        DisconnectMessageModel dmm = em.find(DisconnectMessageModel.class, id);
+        if (dmm != null) {
+            dmm.setAddress(address);
+            dmm.setNasClient(nasClient);
+        }
     }
 
     @Override
@@ -76,9 +96,7 @@ public class DisconnectMessageManager implements DmTableManager {
                                                              int first,
                                                              int max) {
         TypedQuery<DisconnectMessageModel> query = em.
-                createQuery(SELECT_DMM_FROM_DISCONNECT_MESSAGE_MODEL_DMM +
-                                " left join DMKeycloakEndModel kem on (dmm.id=kem.id)" +
-                                " left join DMClientEndModel cem on (dmm.id=cem.id) " +
+                createQuery(SELECT_WITH_END_DATES +
                                 "WHERE  dmm.realmId= :realmId " +
                                 "and dmm.calledStationId=:calledStationId " +
                                 "and kem.endDate is null" +
@@ -97,9 +115,7 @@ public class DisconnectMessageManager implements DmTableManager {
                                                    String ip,
                                                    String calledStationId) {
         TypedQuery<DisconnectMessageModel> query = em.
-                createQuery(SELECT_DMM_FROM_DISCONNECT_MESSAGE_MODEL_DMM +
-                                " left join DMKeycloakEndModel kem on (dmm.id=kem.id)" +
-                                " left join DMClientEndModel cem on (dmm.id=cem.id) " +
+                createQuery(SELECT_WITH_END_DATES +
                                 "WHERE kem.endDate is null and cem.endDate is null" +
                                 " and dmm.realmId= :realmId  " +
                                 " and dmm.framedIp= :framedIp " +
@@ -166,7 +182,8 @@ public class DisconnectMessageManager implements DmTableManager {
     }
 
     private void increaseEndAttempts(DMKeycloakEndModel kem, String message) {
-        Integer attempts = kem.getAttempts();
+        // a record that a device answered before (ACK or NAK) has no count yet
+        int attempts = kem.getAttempts() == null ? 0 : kem.getAttempts();
         if (attempts > MAX_ATTEMPTS) {
             Date now = new Date();
             kem.setEndDate(now);

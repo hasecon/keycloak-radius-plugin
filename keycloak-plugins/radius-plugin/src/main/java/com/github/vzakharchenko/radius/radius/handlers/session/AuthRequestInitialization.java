@@ -15,6 +15,7 @@ import org.jboss.logging.Logger;
 import org.keycloak.events.Errors;
 import org.keycloak.events.EventBuilder;
 import org.keycloak.events.EventType;
+import com.github.vzakharchenko.radius.models.NasClient;
 import org.keycloak.models.ClientModel;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
@@ -83,6 +84,19 @@ public class AuthRequestInitialization implements IAuthRequestInitialization {
         return refusal == null ? LoginAttempts.secondFactorGap(user) : refusal;
     }
 
+    /**
+     * The secret the device shares with this server on the transport the request came over:
+     * that of the client the request was accepted for. Over TLS that is not the secret of a
+     * UDP client that happens to have the same address.
+     */
+    private String sharedSecret(KeycloakSession session,
+                                RadiusClientConnection clientConnection) {
+        NasClient nasClient = NasClient.of(session);
+        return nasClient == null
+                ? secretProvider.getSharedSecret(clientConnection.getInetSocketAddress())
+                : nasClient.getSecret();
+    }
+
     //CHECKSTYLE:OFF
     private boolean init(RadiusClientConnection clientConnection,
                          String username,
@@ -98,7 +112,7 @@ public class AuthRequestInitialization implements IAuthRequestInitialization {
         if (refusal == null) {
             IRadiusUserInfoGetter radiusUserInfoGetter = create(
                     threadSession, user, realm, client
-            ).radiusSecret(secretProvider.getSharedSecret(clientConnection.getInetSocketAddress()))
+            ).radiusSecret(sharedSecret(threadSession, clientConnection))
                     .clientConnection(clientConnection)
                     .address(clientConnection.getInetSocketAddress())
                     .protocol(protocol)

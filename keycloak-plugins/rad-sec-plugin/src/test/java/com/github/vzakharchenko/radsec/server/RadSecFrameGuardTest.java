@@ -1,5 +1,9 @@
 package com.github.vzakharchenko.radsec.server;
 
+import static com.github.vzakharchenko.radius.radius.wire.RadiusWire.ACCOUNTING_REQUEST;
+import static com.github.vzakharchenko.radius.radius.wire.RadiusWire.ACCESS_REJECT;
+import com.github.vzakharchenko.radius.radius.wire.RadiusDigests;
+import com.github.vzakharchenko.radius.radius.server.UnansweredRequest;
 import com.github.vzakharchenko.radius.models.NasClient;
 import com.github.vzakharchenko.radius.models.RadSecSettings;
 import com.github.vzakharchenko.radius.radius.handlers.NasClientResolver;
@@ -239,5 +243,106 @@ public class RadSecFrameGuardTest {
             // EmbeddedChannel rethrows the failure of the write
         }
         assertNull(sent());
+    }
+
+    private void writeFails(byte[] reply) {
+        try {
+            channel.writeOutbound(Unpooled.wrappedBuffer(reply));
+        } catch (IllegalStateException e) {
+            // EmbeddedChannel rethrows the failure of the write
+        }
+    }
+
+    /**
+     * A device that gave up on a slow request may use its identifier for the next one. The
+     * reply to the older request must not be signed as the answer to the newer one: that
+     * would hand the result of one login to another user.
+     */
+    @Test
+    public void staleReplyIsNotSentForAReusedIdentifier() {
+        byte[] older = RadSecPackets.signed(ACCESS_REQUEST, 20);
+        byte[] newer = RadSecPackets.signed(ACCESS_REQUEST, 20);
+        channel.writeInbound(Unpooled.wrappedBuffer(older));
+        assertEquals(received(), older);
+        channel.writeInbound(Unpooled.wrappedBuffer(newer));
+        assertEquals(received(), newer);
+
+        writeFails(RadSecPackets.reply(ACCESS_ACCEPT, older));
+        assertNull(sent(), "the reply to the older request is dropped");
+
+        channel.writeOutbound(Unpooled.wrappedBuffer(
+                RadSecPackets.reply(ACCESS_REJECT, newer)));
+        byte[] reply = sent();
+        assertNotNull(reply);
+        assertEquals(RadiusWire.code(reply), ACCESS_REJECT);
+        assertEquals(replyVerdict(reply, newer), Verdict.VALID);
+        assertTrue(channel.isOpen());
+    }
+
+    @Test
+    public void requestInProgressIsNotStartedAgain() {
+        byte[] request = RadSecPackets.signed(ACCESS_REQUEST, 21);
+        channel.writeInbound(Unpooled.wrappedBuffer(request));
+        assertEquals(received(), request);
+        channel.writeInbound(Unpooled.wrappedBuffer(request));
+        assertNull(received());
+        assertTrue(channel.isOpen());
+    }
+
+    /** A request that gets no reply may be sent again, and is then handled. */
+    @Test
+    public void unansweredRequestIsHandledWhenItIsSentAgain() {
+        byte[] request = RadSecPackets.signed(ACCESS_REQUEST, 22);
+        channel.writeInbound(Unpooled.wrappedBuffer(request));
+        assertEquals(received(), request);
+
+        channel.writeOutbound(UnansweredRequest.from(null, 22,
+                RadiusWire.authenticator(request)));
+        assertNull(sent(), "nothing goes to the device");
+        channel.writeInbound(Unpooled.wrappedBuffer(request));
+        assertEquals(received(), request);
+    }
+
+    @Test
+    public void newerRequestWithTheSameIdentifierStaysInProgress() {
+        byte[] older = RadSecPackets.signed(ACCESS_REQUEST, 23);
+        byte[] newer = RadSecPackets.signed(ACCESS_REQUEST, 23);
+        channel.writeInbound(Unpooled.wrappedBuffer(older));
+        channel.writeInbound(Unpooled.wrappedBuffer(newer));
+        received();
+        received();
+
+        channel.writeOutbound(UnansweredRequest.from(null, 23,
+                RadiusWire.authenticator(older)));
+        channel.writeOutbound(Unpooled.wrappedBuffer(
+                RadSecPackets.reply(ACCESS_ACCEPT, newer)));
+        assertNotNull(sent(), "the newer request still gets its reply");
+    }
+
+    /**
+     * Devices add a Message-Authenticator to accounting too. They compute it over a zero
+     * authenticator, because the Request Authenticator of accounting is a hash of the packet.
+     */
+    @Test
+    public void accountingWithMessageAuthenticatorIsAccepted() {
+        byte[] request = MessageAuthenticator.signHashedRequest(
+                RadSecPackets.plain(ACCOUNTING_REQUEST, 24), RadSecPackets.SECRET);
+        channel.writeInbound(Unpooled.wrappedBuffer(request));
+        assertEquals(received(), request);
+        assertTrue(channel.isOpen());
+    }
+
+    @Test
+    public void accountingWithAWrongMessageAuthenticatorClosesTheConnection() {
+        byte[] wrongKey = MessageAuthenticator.signHashedRequest(
+                RadSecPackets.plain(ACCOUNTING_REQUEST, 25), new byte[]{1, 2, 3});
+        byte[] zeroed = RadiusWire.withAuthenticator(wrongKey,
+                new byte[RadiusWire.AUTHENTICATOR_LENGTH]);
+        // the Request Authenticator is right, only the HMAC is not
+        byte[] request = RadiusWire.withAuthenticator(zeroed,
+                RadiusDigests.hashedRequestAuthenticator(zeroed, RadSecPackets.SECRET));
+        channel.writeInbound(Unpooled.wrappedBuffer(request));
+        assertNull(received());
+        assertFalse(channel.isOpen());
     }
 }

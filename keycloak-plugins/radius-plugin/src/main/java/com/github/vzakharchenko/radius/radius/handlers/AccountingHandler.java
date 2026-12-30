@@ -7,6 +7,7 @@ import com.github.vzakharchenko.radius.providers.IUpstreamCall;
 import com.github.vzakharchenko.radius.radius.RadiusLibraryUtils;
 import com.github.vzakharchenko.radius.radius.handlers.session.AccountingSessionManager;
 import com.github.vzakharchenko.radius.radius.handlers.session.IAccountingSessionManager;
+import com.github.vzakharchenko.radius.radius.server.UnansweredRequest;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
 import org.jboss.logging.Logger;
@@ -76,6 +77,7 @@ public class AccountingHandler
         if (nasClient == null || !nasClient.isAccounting()) {
             LOGGER.warn("Accounting-Request dropped: the sender is not a configured "
                     + "client, or accounting is switched off for it");
+            UnansweredRequest.signal(ctx, msg);
             return;
         }
         Accounted accounted = KeycloakModelUtils.runJobInTransactionWithResult(sessionFactory,
@@ -98,6 +100,7 @@ public class AccountingHandler
         } catch (RuntimeException e) {
             // no Accounting-Response: the device keeps the record and sends it again
             LOGGER.error("Accounting-Request not processed, it is not acknowledged", e);
+            UnansweredRequest.signal(ctx, msg);
         }
     }
 

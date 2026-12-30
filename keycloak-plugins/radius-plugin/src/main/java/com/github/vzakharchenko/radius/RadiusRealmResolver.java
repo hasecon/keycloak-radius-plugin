@@ -69,7 +69,16 @@ public final class RadiusRealmResolver {
     private static RealmModel fallback(KeycloakSession session) {
         NasClient nasClient = NasClient.of(session);
         String bound = nasClient == null ? null : nasClient.defaultRealm();
-        return bound == null ? onlyRadiusRealm(session) : session.realms().getRealmByName(bound);
+        if (bound == null) {
+            return onlyRadiusRealm(session);
+        }
+        RealmModel realm = session.realms().getRealmByName(bound);
+        if (realm == null) {
+            LOGGER.warnf("RADIUS client \"%s\": its first realm in radius.config, \"%s\", "
+                    + "does not exist. Realm names are case sensitive.", nasClient.getName(),
+                    bound);
+        }
+        return realm;
     }
 
     private static RealmModel onlyRadiusRealm(KeycloakSession session) {

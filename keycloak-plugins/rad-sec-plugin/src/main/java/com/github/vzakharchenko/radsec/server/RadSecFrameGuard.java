@@ -3,6 +3,7 @@ package com.github.vzakharchenko.radsec.server;
 import com.github.vzakharchenko.radius.models.NasClient;
 import com.github.vzakharchenko.radius.models.RadSecSettings;
 import com.github.vzakharchenko.radius.radius.handlers.NasClientResolver;
+import com.github.vzakharchenko.radius.radius.server.UnansweredRequest;
 import com.github.vzakharchenko.radius.radius.wire.MessageAuthenticator;
 import com.github.vzakharchenko.radius.radius.wire.MessageAuthenticator.Verdict;
 import com.github.vzakharchenko.radius.radius.wire.RadiusDigests;
@@ -28,6 +29,8 @@ import java.util.Map;
  *     <li>the device must have been recognised by its certificate;</li>
  *     <li>a Message-Authenticator must be right when present, and present for Status-Server
  *     and for clients that are configured to send it;</li>
+ *     <li>a reply is only sent for the request it was made for: one that answers an older
+ *     request with the same identifier is dropped;</li>
  *     <li>Access-Accept, -Reject and -Challenge get a Message-Authenticator in front;</li>
  *     <li>Status-Server (RFC 5997) is answered here.</li>
  * </ul>
@@ -74,9 +77,24 @@ public class RadSecFrameGuard extends ChannelDuplexHandler {
             ctx.writeAndFlush(Unpooled.wrappedBuffer(MessageAuthenticator.signResponse(reply,
                     requestAuthenticator, SECRET)));
         } else {
-            pending.put(RadiusWire.identifier(packet), requestAuthenticator);
-            ctx.fireChannelRead(Unpooled.wrappedBuffer(packet));
+            begin(ctx, packet, requestAuthenticator);
         }
+    }
+
+    /**
+     * A request that is still being handled is not started again. A new request that reuses
+     * the identifier of one in progress takes its place: the device has given up on the older
+     * one, and the reply to that one is not sent any more (see {@link #replyRefusal}).
+     */
+    private void begin(ChannelHandlerContext ctx, byte[] packet, byte[] requestAuthenticator) {
+        int identifier = RadiusWire.identifier(packet);
+        if (MessageDigest.isEqual(requestAuthenticator, pending.get(identifier))) {
+            LOGGER.debugf("request %d from %s repeated while it is being handled", identifier,
+                    ctx.channel().remoteAddress());
+            return;
+        }
+        pending.put(identifier, requestAuthenticator);
+        ctx.fireChannelRead(Unpooled.wrappedBuffer(packet));
     }
 
     /**
@@ -89,8 +107,12 @@ public class RadSecFrameGuard extends ChannelDuplexHandler {
         if (!RadiusWire.isWellFormed(packet) || RadiusWire.trim(packet).length != packet.length) {
             return "malformed packet";
         }
+        // the sender of an Accounting-Request computes the HMAC over a zero authenticator:
+        // its Request Authenticator is itself a hash of the finished packet
+        byte[] hmacAuthenticator = RadiusWire.code(packet) == RadiusWire.ACCOUNTING_REQUEST
+                ? new byte[RadiusWire.AUTHENTICATOR_LENGTH] : RadiusWire.authenticator(packet);
         return refusal(packet, client, MessageAuthenticator.verify(packet, SECRET,
-                RadiusWire.authenticator(packet)));
+                hmacAuthenticator));
     }
 
     private static String refusal(byte[] packet, NasClient client, Verdict verdict) {
@@ -130,27 +152,60 @@ public class RadSecFrameGuard extends ChannelDuplexHandler {
 
     @Override
     public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) {
+        if (msg instanceof UnansweredRequest unanswered) {
+            forget(unanswered);
+            promise.setSuccess();
+            return;
+        }
         if (!(msg instanceof ByteBuf)) {
             ctx.write(msg, promise);
             return;
         }
         ByteBuf encoded = (ByteBuf) msg;
         try {
-            byte[] reply = ByteBufUtil.getBytes(encoded);
-            byte[] requestAuthenticator = RadiusWire.isWellFormed(reply)
-                    ? pending.remove(RadiusWire.identifier(reply)) : null;
-            if (requestAuthenticator == null) {
-                LOGGER.warnf("RADIUS reply to %s is not sent: no request waits for it",
-                        ctx.channel().remoteAddress());
-                promise.setFailure(new IllegalStateException("no request waits for the reply"));
-                return;
-            }
-            ctx.write(Unpooled.wrappedBuffer(isAccessReply(RadiusWire.code(reply))
-                    ? MessageAuthenticator.signResponse(reply, requestAuthenticator, SECRET)
-                    : reply), promise);
+            writeReply(ctx, ByteBufUtil.getBytes(encoded), promise);
         } finally {
             encoded.release();
         }
+    }
+
+    /** A request that gets no reply may be sent again; it no longer counts as in progress. */
+    private void forget(UnansweredRequest unanswered) {
+        byte[] requestAuthenticator = pending.get(unanswered.getIdentifier());
+        if (requestAuthenticator != null && unanswered.isFor(requestAuthenticator)) {
+            pending.remove(unanswered.getIdentifier());
+        }
+    }
+
+    private void writeReply(ChannelHandlerContext ctx, byte[] reply, ChannelPromise promise) {
+        String refusal = replyRefusal(reply);
+        if (refusal != null) {
+            LOGGER.warnf("RADIUS reply to %s is not sent: %s", ctx.channel().remoteAddress(),
+                    refusal);
+            promise.setFailure(new IllegalStateException(refusal));
+            return;
+        }
+        byte[] requestAuthenticator = pending.remove(RadiusWire.identifier(reply));
+        ctx.write(Unpooled.wrappedBuffer(isAccessReply(RadiusWire.code(reply))
+                ? MessageAuthenticator.signResponse(reply, requestAuthenticator, SECRET)
+                : reply), promise);
+    }
+
+    /**
+     * @return why the reply must not be sent, or null if it answers the request on record
+     */
+    private String replyRefusal(byte[] reply) {
+        byte[] requestAuthenticator = RadiusWire.isWellFormed(reply)
+                ? pending.get(RadiusWire.identifier(reply)) : null;
+        if (requestAuthenticator == null) {
+            return "no request waits for it";
+        }
+        // the codec computed the Response Authenticator for the request it handled; if that
+        // is not the request on record, the identifier was reused and this reply is stale.
+        // Signing it anyway would turn it into a valid answer to the newer request.
+        boolean current = MessageDigest.isEqual(RadiusWire.authenticator(reply),
+                RadiusDigests.responseAuthenticator(reply, requestAuthenticator, SECRET));
+        return current ? null : "it answers an older request with the same identifier";
     }
 
     private static boolean isAccessReply(int code) {

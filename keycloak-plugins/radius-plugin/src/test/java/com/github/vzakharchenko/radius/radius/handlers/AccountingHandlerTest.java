@@ -2,6 +2,7 @@ package com.github.vzakharchenko.radius.radius.handlers;
 
 import com.github.vzakharchenko.radius.providers.IRadiusAccountHandlerProvider;
 import com.github.vzakharchenko.radius.providers.IRadiusProxyProvider;
+import com.github.vzakharchenko.radius.radius.server.UnansweredRequest;
 import com.github.vzakharchenko.radius.test.AbstractRadiusTest;
 import io.netty.channel.ChannelHandlerContext;
 import org.mockito.Mock;
@@ -10,6 +11,7 @@ import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 import org.tinyradius.packet.AccountingRequest;
 import org.tinyradius.server.RequestCtx;
+import org.tinyradius.server.ResponseCtx;
 import org.tinyradius.util.RadiusEndpoint;
 
 import java.net.InetSocketAddress;
@@ -76,6 +78,15 @@ public class AccountingHandlerTest extends AbstractRadiusTest {
         verify(channelHandlerContext).writeAndFlush(any());
     }
 
+    /**
+     * No Accounting-Response goes out, and the guard of the channel is told: it must handle
+     * the retransmission as a new request, not ignore it as a repeat of one in progress.
+     */
+    private void notAcknowledged() {
+        verify(channelHandlerContext, never()).writeAndFlush(any(ResponseCtx.class));
+        verify(channelHandlerContext).writeAndFlush(any(UnansweredRequest.class));
+    }
+
     /** H8: what could not be stored is not acknowledged, so the device sends it again. */
     @Test()
     public void failedRequestIsNotAcknowledged() {
@@ -83,7 +94,7 @@ public class AccountingHandlerTest extends AbstractRadiusTest {
         when(session.getTransactionManager()).thenThrow(new RuntimeException("1"));
 
         accountingHandler.channelReadRadius(channelHandlerContext, requestCtx);
-        verify(channelHandlerContext, never()).writeAndFlush(any());
+        notAcknowledged();
     }
 
     /** A record the upstream server did not confirm is not acknowledged to the device. */
@@ -92,7 +103,7 @@ public class AccountingHandlerTest extends AbstractRadiusTest {
         IRadiusProxyProvider proxy = getProvider(IRadiusProxyProvider.class);
         when(proxy.prepare(any(), any())).thenReturn(localAnswer -> null);
         accountingHandler.channelReadRadius(channelHandlerContext, requestCtx);
-        verify(channelHandlerContext, never()).writeAndFlush(any());
+        notAcknowledged();
     }
 
     @Test
@@ -111,7 +122,7 @@ public class AccountingHandlerTest extends AbstractRadiusTest {
         doThrow(new IllegalStateException("database is gone"))
                 .when(session).close();
         accountingHandler.channelReadRadius(channelHandlerContext, requestCtx);
-        verify(channelHandlerContext, never()).writeAndFlush(any());
+        notAcknowledged();
     }
 
     @Test

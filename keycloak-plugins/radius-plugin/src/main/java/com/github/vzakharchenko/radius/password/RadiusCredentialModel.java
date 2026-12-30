@@ -74,6 +74,13 @@ public final class RadiusCredentialModel extends CredentialModel {
                 : stored;
     }
 
+    /**
+     * @return true if a RADIUS password can be stored: the key that encrypts it is configured
+     */
+    public static boolean canStore() {
+        return key() != null;
+    }
+
     private static SecretKey key() {
         return RadiusConfigHelper.getConfig().getRadiusSettings().getCredentialKey();
     }

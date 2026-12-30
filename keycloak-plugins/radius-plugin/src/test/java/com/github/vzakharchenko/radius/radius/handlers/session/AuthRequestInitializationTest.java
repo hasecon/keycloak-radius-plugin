@@ -1,5 +1,14 @@
 package com.github.vzakharchenko.radius.radius.handlers.session;
 
+import static org.testng.Assert.assertEquals;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.anyString;
+import org.mockito.ArgumentCaptor;
+import com.github.vzakharchenko.radius.radius.holder.IRadiusUserInfoGetter;
+import com.github.vzakharchenko.radius.models.NasClient;
 import java.util.concurrent.TimeUnit;
 import org.keycloak.models.credential.PasswordCredentialModel;
 import org.keycloak.models.PasswordPolicy;
@@ -209,5 +218,37 @@ public class AuthRequestInitializationTest extends AbstractRadiusTest {
     @Override
     protected List<? extends Object> resetMock() {
         return Arrays.asList();
+    }
+
+    private String secretOfTheRequest() {
+        ArgumentCaptor<Object> stored = ArgumentCaptor.forClass(Object.class);
+        verify(session, atLeastOnce()).setAttribute(anyString(), stored.capture());
+        return stored.getAllValues().stream()
+                .filter(IRadiusUserInfoGetter.class::isInstance)
+                .map(value -> ((IRadiusUserInfoGetter) value).getRadiusUserInfo()
+                        .getRadiusSecret())
+                .findFirst().orElseThrow();
+    }
+
+    /**
+     * The MPPE keys of MSCHAPv2 are encrypted with the secret of the transport the request
+     * came over. For a device on TLS that is the secret of its own client entry, not that of
+     * a UDP client that happens to have the same address (and not "none" without one).
+     */
+    @Test
+    public void secretIsThatOfTheClientOfTheRequest() {
+        when(session.getAttribute(anyString(), eq(NasClient.class)))
+                .thenReturn(NasClient.builder("tls-device").secret("radsec").build());
+        assertTrue(authRequestInitialization
+                .init(inetSocketAddress, USER, authProtocol, session));
+        assertEquals(secretOfTheRequest(), "radsec");
+        verify(secretProvider, never()).getSharedSecret(any());
+    }
+
+    @Test
+    public void secretIsLookedUpByAddressWithoutAClientOnTheSession() {
+        assertTrue(authRequestInitialization
+                .init(inetSocketAddress, USER, authProtocol, session));
+        assertEquals(secretOfTheRequest(), "test");
     }
 }

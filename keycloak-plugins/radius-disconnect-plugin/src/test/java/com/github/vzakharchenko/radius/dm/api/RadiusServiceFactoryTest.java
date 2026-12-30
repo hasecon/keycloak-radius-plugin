@@ -1,5 +1,10 @@
 package com.github.vzakharchenko.radius.dm.api;
 
+import static org.mockito.Mockito.atLeast;
+import static org.mockito.ArgumentMatchers.any;
+import org.testng.annotations.AfterMethod;
+import org.keycloak.utils.KeycloakSessionUtil;
+import org.keycloak.models.KeycloakTransaction;
 import com.github.vzakharchenko.radius.test.AbstractRadiusTest;
 import org.keycloak.Config;
 import org.keycloak.connections.jpa.JpaConnectionProvider;
@@ -38,6 +43,12 @@ public class RadiusServiceFactoryTest extends AbstractRadiusTest {
         factory.postInit(keycloakSessionFactory);
         verify(keycloakSessionFactory, times(2)).register(captor.capture());
         listener = event -> captor.getAllValues().forEach(each -> each.onEvent(event));
+        KeycloakSessionUtil.setKeycloakSession(session);
+    }
+
+    @AfterMethod(alwaysRun = true)
+    public void afterTests() {
+        KeycloakSessionUtil.setKeycloakSession(null);
     }
 
     private KeycloakSession sessionWithJpa() {
@@ -63,24 +74,81 @@ public class RadiusServiceFactoryTest extends AbstractRadiusTest {
         assertEquals(factory.getId(), "radius");
     }
 
+    /** Ends the transaction in which a client was created, imported or changed. */
+    private void transactionEnds(boolean committed) {
+        ArgumentCaptor<KeycloakTransaction> enlisted =
+                ArgumentCaptor.forClass(KeycloakTransaction.class);
+        verify(keycloakTransactionManager, atLeast(0)).enlistAfterCompletion(enlisted.capture());
+        enlisted.getAllValues().forEach(transaction -> {
+            transaction.begin();
+            if (committed) {
+                transaction.commit();
+            } else {
+                transaction.rollback();
+            }
+        });
+    }
+
+    /**
+     * The roles are added when the transaction of the client is done. Adding them in the
+     * middle of it makes a realm import fail: the import adds the roles of its file later in
+     * the same transaction, and they would then be there twice.
+     */
     @Test
-    public void radiusClientGetsBothRolesWhenItsProtocolIsSet() {
+    public void radiusClientGetsBothRolesOnceItsTransactionIsDone() {
         listener.onEvent((ClientModel.ClientProtocolUpdatedEvent) () -> clientModel);
+        verify(clientModel, never()).addRole(anyString());
+
+        transactionEnds(true);
         verify(clientModel).addRole(VIEW_SESSIONS_ROLE);
         verify(clientModel).addRole(MANAGE_SESSIONS_ROLE);
     }
 
     @Test
-    public void existingRolesAreNotCreatedAgain() {
-        when(clientModel.getRole(anyString())).thenReturn(mock(RoleModel.class));
+    public void rolesThatAnImportBroughtAreNotAddedAgain() {
         listener.onEvent((ClientModel.ClientProtocolUpdatedEvent) () -> clientModel);
+        // the import went on and created the roles of its file
+        when(clientModel.getRole(anyString())).thenReturn(mock(RoleModel.class));
+        transactionEnds(true);
         verify(clientModel, never()).addRole(anyString());
+    }
+
+    @Test
+    public void nothingIsAddedWhenTheTransactionIsRolledBack() {
+        listener.onEvent((ClientModel.ClientProtocolUpdatedEvent) () -> clientModel);
+        transactionEnds(false);
+        verify(clientModel, never()).addRole(anyString());
+    }
+
+    @Test
+    public void clientThatIsGoneAfterTheCommitIsSkipped() {
+        listener.onEvent((ClientModel.ClientProtocolUpdatedEvent) () -> clientModel);
+        when(realmModel.getClientById(anyString())).thenReturn(null);
+        transactionEnds(true);
+        verify(clientModel, never()).addRole(anyString());
+    }
+
+    /** The client is committed by then: a failure here must not look like a failed create. */
+    @Test
+    public void failureAfterTheCommitStaysHere() {
+        listener.onEvent((ClientModel.ClientProtocolUpdatedEvent) () -> clientModel);
+        when(clientModel.addRole(anyString())).thenThrow(new IllegalStateException("database"));
+        transactionEnds(true);
+        verify(clientModel).addRole(anyString());
+    }
+
+    @Test
+    public void withoutASessionTheRolesWaitForTheNextStart() {
+        KeycloakSessionUtil.setKeycloakSession(null);
+        listener.onEvent((ClientModel.ClientProtocolUpdatedEvent) () -> clientModel);
+        verify(keycloakTransactionManager, never()).enlistAfterCompletion(any());
     }
 
     @Test
     public void otherClientsGetNoRoles() {
         when(clientModel.getProtocol()).thenReturn(OIDCLoginProtocol.LOGIN_PROTOCOL);
         listener.onEvent((ClientModel.ClientProtocolUpdatedEvent) () -> clientModel);
+        verify(keycloakTransactionManager, never()).enlistAfterCompletion(any());
         verify(clientModel, never()).addRole(anyString());
     }
 

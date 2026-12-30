@@ -59,7 +59,17 @@ public class RadiusComponentProxy implements IComponentProxy {
         }
         // signed with the secret of the NAS; the request is signed anew for the upstream server
         request.removeAttributes(MESSAGE_AUTHENTICATOR);
-        return localAnswer -> forward(request, upstream, localAnswer);
+        return new IUpstreamCall() {
+            @Override
+            public RadiusPacket send(RadiusPacket localAnswer) {
+                return forward(request, upstream, localAnswer);
+            }
+
+            @Override
+            public String upstream() {
+                return name;
+            }
+        };
     }
 
     private RadiusPacket forward(RadiusPacket request, RadiusUpstream upstream,

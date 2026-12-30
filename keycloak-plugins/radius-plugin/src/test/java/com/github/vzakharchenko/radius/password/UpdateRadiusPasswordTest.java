@@ -1,5 +1,6 @@
 package com.github.vzakharchenko.radius.password;
 
+import java.util.stream.Stream;
 import com.github.vzakharchenko.radius.test.AbstractRadiusTest;
 import com.github.vzakharchenko.radius.test.ModelBuilder;
 import jakarta.ws.rs.core.MultivaluedHashMap;
@@ -226,22 +227,66 @@ public class UpdateRadiusPasswordTest extends AbstractRadiusTest {
         verify(userModel).addRequiredAction(anyString());
     }
 
+    private void stored(CredentialModel credential) {
+        when(subjectCredentialManager
+                .getStoredCredentialsByTypeStream(RadiusCredentialModel.TYPE))
+                .thenAnswer(i -> Stream.of(credential));
+    }
+
     @Test
     public void evaluateTriggersTestValid() {
-        when(iRadiusCredentialProvider.getPassword(realmModel, userModel))
-                .thenReturn(ModelBuilder.createCredentialModel(
-                        System.currentTimeMillis()));
+        stored(ModelBuilder.createCredentialModel(System.currentTimeMillis()));
         updateRadiusPassword.evaluateTriggers(context);
         verify(userModel, never()).addRequiredAction(anyString());
     }
 
     @Test
     public void evaluateTriggersTestCreateDateIsNull() {
-        when(iRadiusCredentialProvider.getPassword(realmModel, userModel))
-                .thenReturn(ModelBuilder.createCredentialModel(
-                        null));
+        stored(ModelBuilder.createCredentialModel(null));
         updateRadiusPassword.evaluateTriggers(context);
         verify(userModel).addRequiredAction(anyString());
+    }
+
+    @Test
+    public void evaluateTriggersWithoutAStoredPasswordAsksNothing() {
+        when(subjectCredentialManager
+                .getStoredCredentialsByTypeStream(RadiusCredentialModel.TYPE))
+                .thenAnswer(i -> Stream.empty());
+        updateRadiusPassword.evaluateTriggers(context);
+        verify(userModel, never()).addRequiredAction(anyString());
+    }
+
+    /**
+     * Only the date is needed. A password that cannot be decrypted (the key was changed or
+     * removed) must not break the web login of the user.
+     */
+    @Test
+    public void evaluateTriggersDoesNotDecryptThePassword() {
+        stored(ModelBuilder.createCredentialModel(1L,
+                "{\"password\":\"enc:v1:bm90IGEgcmVhbCBjaXBoZXJ0ZXh0\"}"));
+        updateRadiusPassword.evaluateTriggers(context);
+        verify(userModel).addRequiredAction(anyString());
+        verify(iRadiusCredentialProvider, never()).getPassword(any(), any());
+    }
+
+    /** Without the key no new password can be stored: the user is not asked for one. */
+    @Test
+    public void evaluateTriggersWithoutTheKeyAsksNothing() {
+        configuration.getRadiusSettings().setCredentialKey(null);
+        updateRadiusPassword.evaluateTriggers(context);
+        verify(userModel, never()).addRequiredAction(anyString());
+    }
+
+    /**
+     * An action that cannot be completed would keep the user out of every application of the
+     * realm. It is skipped, and stays on the user until the key is configured.
+     */
+    @Test
+    public void challengeWithoutTheKeyIsSkipped() {
+        configuration.getRadiusSettings().setCredentialKey(null);
+        updateRadiusPassword.requiredActionChallenge(context);
+        verify(context).ignore();
+        verify(context, never()).challenge(any());
     }
 
     @Test

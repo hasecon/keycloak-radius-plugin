@@ -1,5 +1,14 @@
 package com.github.vzakharchenko.radius.dm.logout;
 
+import static org.testng.Assert.assertTrue;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.ArgumentMatchers.anyInt;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Callable;
+import org.keycloak.cluster.ExecutionResult;
+import org.keycloak.cluster.ClusterProvider;
 import com.github.vzakharchenko.radius.dm.models.DMClientEndModel;
 import com.github.vzakharchenko.radius.dm.models.DisconnectMessageModel;
 import com.github.vzakharchenko.radius.dm.test.AbstractJPATest;
@@ -39,6 +48,7 @@ public class RadiusLogoutTest extends AbstractJPATest {
     private RadiusLogout radiusLogout;
     @Mock
     private DisconnectSender sender;
+    private ClusterProvider cluster;
 
     @BeforeMethod
     public void beforeMethods() throws UnknownHostException {
@@ -52,6 +62,9 @@ public class RadiusLogoutTest extends AbstractJPATest {
                 .thenReturn(ModelBuilder.ipClient());
         when(sender.prepare(any(), any())).thenAnswer(i -> new DisconnectJob(
                 i.getArgument(1), realDictionary, ModelBuilder.ipClient()));
+        cluster = getProvider(ClusterProvider.class);
+        when(cluster.executeIfNotExecuted(anyString(), anyInt(), any())).thenAnswer(
+                i -> ExecutionResult.executed(((Callable<?>) i.getArgument(2)).call()));
     }
 
     @AfterMethod(alwaysRun = true)
@@ -87,6 +100,12 @@ public class RadiusLogoutTest extends AbstractJPATest {
     private void onRecord(DisconnectMessageModel dmm) {
         when(typedQuery.getResultList()).thenReturn(Arrays.asList(dmm))
                 .thenReturn(List.of());
+    }
+
+    /** The first check after a start first looks for records made by version 1.x. */
+    private void onRecordForTheCheck(DisconnectMessageModel... records) {
+        when(typedQuery.getResultList()).thenReturn(List.of())
+                .thenReturn(Arrays.asList(records)).thenReturn(List.of());
     }
 
     @Test
@@ -188,7 +207,7 @@ public class RadiusLogoutTest extends AbstractJPATest {
 
     @Test
     public void sweepDisconnectsSessionsWhoseKeycloakSessionIsGone() {
-        onRecord(record());
+        onRecordForTheCheck(record());
         keycloakSessionIsGone();
         radiusLogout.sweep();
         verify(sender).prepare(any(), any());
@@ -197,7 +216,7 @@ public class RadiusLogoutTest extends AbstractJPATest {
 
     @Test
     public void sweepLeavesSessionsWithAKeycloakSessionAlone() {
-        onRecord(record());
+        onRecordForTheCheck(record());
         radiusLogout.sweep();
         verify(sender, never()).prepare(any(), any());
     }
@@ -206,8 +225,7 @@ public class RadiusLogoutTest extends AbstractJPATest {
     public void sessionThatCannotBeCheckedDoesNotStopTheOthers() {
         DisconnectMessageModel broken = record();
         broken.setKeycloakSessionId("broken");
-        when(typedQuery.getResultList()).thenReturn(Arrays.asList(broken, record()))
-                .thenReturn(List.of());
+        onRecordForTheCheck(broken, record());
         keycloakSessionIsGone();
         when(userSessionProvider.getUserSession(realmModel, "broken"))
                 .thenThrow(new IllegalStateException("cache"));
@@ -227,7 +245,7 @@ public class RadiusLogoutTest extends AbstractJPATest {
     /** The timer thread of Keycloak is released at once; the work runs elsewhere. */
     @Test
     public void scheduledCheckHandsTheWorkOver() {
-        onRecord(record());
+        onRecordForTheCheck(record());
         keycloakSessionIsGone();
         radiusLogout.checkSessions(session);
         verify(sender, timeout(2000)).execute(any());
@@ -239,5 +257,95 @@ public class RadiusLogoutTest extends AbstractJPATest {
         radiusLogout.checkSessions(session);
         radiusLogout.checkSessions(session);
         verify(sender, never()).prepare(any(), any());
+    }
+
+    /**
+     * In a cluster every node has the timer. The lock of the cluster is taken for the whole
+     * check, not only for handing the work over: otherwise all nodes would send their own
+     * Disconnect-Requests for the same sessions.
+     */
+    @Test
+    public void lockOfTheClusterIsHeldUntilTheCheckIsDone() {
+        onRecordForTheCheck(record());
+        keycloakSessionIsGone();
+        doAnswer(i -> {
+            verify(sender, never()).execute(any());
+            Object done = ((Callable<?>) i.getArgument(2)).call();
+            verify(sender).execute(any());
+            return ExecutionResult.executed(done);
+        }).when(cluster).executeIfNotExecuted(eq(RadiusLogout.CLEAR_SESSIONS_TASK), anyInt(),
+                any());
+        radiusLogout.sweep();
+        verify(sender).execute(any());
+    }
+
+    @Test
+    public void checkIsLeftToTheNodeThatIsRunningIt() {
+        onRecordForTheCheck(record());
+        keycloakSessionIsGone();
+        doReturn(ExecutionResult.notExecuted()).when(cluster)
+                .executeIfNotExecuted(anyString(), anyInt(), any());
+        radiusLogout.sweep();
+        verify(sender, never()).prepare(any(), any());
+        verify(sender, never()).execute(any());
+    }
+
+    /**
+     * A device reports on a session every few minutes, and every report of a session whose
+     * Keycloak session is gone asks for a disconnect. While one request waits for the device,
+     * the others add nothing.
+     */
+    @Test
+    public void sessionHasOneDisconnectRequestAtATime() throws InterruptedException {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        doAnswer(i -> {
+            started.countDown();
+            release.await();
+            return null;
+        }).when(sender).execute(any());
+        for (int i = 0; i < 5; i++) {
+            onRecord(record());
+            radiusLogout.logout(accounting("Interim-Update"), session).run();
+        }
+        assertTrue(started.await(5, TimeUnit.SECONDS));
+        release.countDown();
+        verify(sender, timeout(2000)).execute(any());
+
+        onRecord(record());
+        radiusLogout.logout(accounting("Interim-Update"), session).run();
+        verify(sender, timeout(2000).times(2)).execute(any());
+    }
+
+    /**
+     * The check may wait minutes for devices that do not answer. The request for a session a
+     * device has just reported on does not wait behind it.
+     */
+    @Test
+    public void reportedSessionDoesNotWaitForTheCheck() throws InterruptedException {
+        DisconnectMessageModel silent = record();
+        silent.setId("silent");
+        onRecordForTheCheck(silent);
+        keycloakSessionIsGone();
+        CountDownLatch checking = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch reported = new CountDownLatch(1);
+        doAnswer(i -> {
+            DisconnectJob job = i.getArgument(0);
+            if ("silent".equals(job.session().getId())) {
+                checking.countDown();
+                release.await();
+            } else {
+                reported.countDown();
+            }
+            return null;
+        }).when(sender).execute(any());
+        radiusLogout.checkSessions(session);
+        assertTrue(checking.await(5, TimeUnit.SECONDS));
+
+        onRecord(record());
+        radiusLogout.logout(accounting("Interim-Update"), session).run();
+        assertTrue(reported.await(5, TimeUnit.SECONDS), "sent while the check still waits");
+        release.countDown();
     }
 }

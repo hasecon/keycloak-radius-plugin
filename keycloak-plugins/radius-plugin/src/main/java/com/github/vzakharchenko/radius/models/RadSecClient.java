@@ -25,8 +25,17 @@ public final class RadSecClient {
                 .collect(Collectors.toUnmodifiableSet());
     }
 
+    /**
+     * @return the name in the one spelling that is compared: lower case, and an IP address as
+     * Java writes it, so "2001:db8::1" and "2001:db8:0:0:0:0:0:1" are the same name
+     */
     public static String normalizeName(String name) {
-        return name.trim().toLowerCase(Locale.ROOT);
+        String trimmed = name.trim();
+        try {
+            return CidrRange.address(trimmed).getHostAddress();
+        } catch (IllegalArgumentException e) {
+            return trimmed.toLowerCase(Locale.ROOT);
+        }
     }
 
     /**

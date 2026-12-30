@@ -3,6 +3,7 @@ package com.github.vzakharchenko.radsec.handlers;
 import com.github.vzakharchenko.radius.providers.IRadiusAccountHandlerProvider;
 import com.github.vzakharchenko.radius.providers.IRadiusAuthHandlerProvider;
 import com.github.vzakharchenko.radius.radius.handlers.AbstractThreadRequestHandler;
+import com.github.vzakharchenko.radius.radius.server.UnansweredRequest;
 import com.github.vzakharchenko.radsec.providers.IRadiusRadSecHandlerProvider;
 import com.github.vzakharchenko.radsec.providers.IRadiusRadSecHandlerProviderFactory;
 import io.netty.channel.ChannelHandler;
@@ -64,6 +65,7 @@ public class RadSecHandler
         } else {
             LOGGER.warnf("RADIUS packet of type %d from %s has no handler", type,
                     ctx.channel().remoteAddress());
+            UnansweredRequest.signal(ctx, msg);
         }
     }
 

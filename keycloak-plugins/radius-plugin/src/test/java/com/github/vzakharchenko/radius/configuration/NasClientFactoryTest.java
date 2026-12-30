@@ -61,7 +61,9 @@ public class NasClientFactoryTest {
         client.setProtocols(List.of("pap", " MSCHAPv2 "));
         client.setCoaAddress("10.0.0.5");
         NasClient nasClient = single();
-        assertTrue(nasClient.allowsRealm("office"));
+        assertTrue(nasClient.allowsRealm("Office"));
+        // as in Keycloak: "office" may be another realm
+        assertFalse(nasClient.allowsRealm("office"));
         assertFalse(nasClient.allowsRealm("master"));
         assertFalse(nasClient.allowsRealm(null));
         assertEquals(nasClient.defaultRealm(), "Office");
