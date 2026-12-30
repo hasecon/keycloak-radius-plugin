@@ -78,8 +78,8 @@ More in the [hardening guide](../docs/security/hardening.md).
 
 [compose.yaml](compose.yaml) builds the image from this checkout and starts Keycloak in
 development mode with an [example realm](config/realm-example.json). **Demonstration only**:
-embedded database, plain HTTP, known user passwords. The admin console is bound to
-`127.0.0.1`.
+embedded database, plain HTTP, known user passwords. The admin console and the RADIUS ports
+are bound to `127.0.0.1`.
 
 ```bash
 cd docker

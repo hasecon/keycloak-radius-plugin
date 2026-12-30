@@ -68,9 +68,11 @@ configuration and no secret, and refuses to start without a mounted `radius.conf
    [GitHub release](https://github.com/hasecon/keycloak-radius-plugin/releases) that matches
    your Keycloak version, and verify them:
    ```bash
-   sha256sum -c SHA256SUMS
+   sha256sum -c --ignore-missing SHA256SUMS
    gh attestation verify radius-plugin-*.jar --repo hasecon/keycloak-radius-plugin
    ```
+   `--ignore-missing` skips the release files you did not download; every file you did
+   download must be reported as `OK`.
 2. Copy the JARs to `${KEYCLOAK_HOME}/providers/`. `radius-plugin` is required; the others
    are optional (`rad-sec-plugin`, `radius-disconnect-plugin`, `proxy-radius-plugin`,
    `mikrotik-radius-plugin`, `cisco-radius-plugin`, `chillispot-radius-plugin`).
