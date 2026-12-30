@@ -1,5 +1,6 @@
 package com.github.vzakharchenko.radius.radius.handlers.protocols;
 
+import com.github.vzakharchenko.radius.client.RadiusLoginProtocolFactory;
 import com.github.vzakharchenko.radius.models.OtpHolder;
 import com.github.vzakharchenko.radius.radius.handlers.otp.IOtpPasswordFactory;
 import com.github.vzakharchenko.radius.radius.handlers.otp.OtpPassword;
@@ -252,5 +253,33 @@ public class PAPTest extends AbstractRadiusTest {
         when(realmProvider.getRealmByName(Config.getAdminRealm())).thenReturn(realmModel);
         PAPProtocol papProtocol = new PAPProtocol(request, session);
         assertFalse(papProtocol.isValid(new InetSocketAddress(0)));
+    }
+
+    /** K8: an OTP code as the only factor is refused when nothing stops guessing it. */
+    @Test
+    public void otpWithoutPasswordNeedsBruteForceDetection() {
+        enableOTP();
+        enableOtpWithoutPassword();
+        request.setUserPassword("123456");
+        PAPProtocol papProtocol = new PAPProtocol(request, session);
+        papProtocol.setOtpPasswordGetter(passwordFactory);
+        assertTrue(papProtocol.verifyPassword());
+
+        when(realmModel.isBruteForceProtected()).thenReturn(false);
+        assertFalse(papProtocol.verifyPassword());
+    }
+
+    /** H5: the global setting does not overrule a RADIUS client that has OTP switched off. */
+    @Test
+    public void otpWithoutPasswordNeedsOtpOnTheClient() {
+        enableOTP();
+        enableOtpWithoutPassword();
+        request.setUserPassword("123456");
+        PAPProtocol papProtocol = new PAPProtocol(request, session);
+        papProtocol.setOtpPasswordGetter(passwordFactory);
+        assertTrue(papProtocol.verifyPassword());
+
+        when(clientModel.getAttribute(RadiusLoginProtocolFactory.OTP)).thenReturn("false");
+        assertFalse(papProtocol.verifyPassword());
     }
 }

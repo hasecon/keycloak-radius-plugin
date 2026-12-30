@@ -2,12 +2,20 @@ package com.github.vzakharchenko.radius.models;
 
 import com.github.vzakharchenko.radius.radius.handlers.protocols.ProtocolType;
 
+import javax.crypto.SecretKey;
+import java.net.InetAddress;
+import java.util.Collection;
 import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 public class RadiusServerSettings {
-    private String secret;
+    private SecretKey credentialKey;
     private int authPort;
     private boolean useUdpRadius;
     private int accountPort;
@@ -16,15 +24,8 @@ public class RadiusServerSettings {
     private String externalDictionary;
     private RadSecSettings radSecSettings;
     private CoASettings coASettings;
-    private Map<String, String> accessMap;
-
-    public String getSecret() {
-        return secret;
-    }
-
-    public void setSecret(String secret) {
-        this.secret = secret;
-    }
+    private List<NasClient> nasClients = List.of();
+    private Map<String, RadiusUpstream> upstreams = Map.of();
 
     public int getAuthPort() {
         return authPort;
@@ -42,12 +43,54 @@ public class RadiusServerSettings {
         this.accountPort = accountPort;
     }
 
-    public Map<String, String> getAccessMap() {
-        return accessMap;
+    public List<NasClient> getNasClients() {
+        return nasClients;
     }
 
-    public void setAccessMap(Map<String, String> accessMap) {
-        this.accessMap = accessMap;
+    public void setNasClients(Collection<NasClient> nasClients) {
+        this.nasClients = List.copyOf(nasClients);
+    }
+
+    /**
+     * @return the configured client whose address range fits best, or null for an unknown peer
+     */
+    public NasClient findNasClient(InetAddress address) {
+        NasClient best = null;
+        int bestPrefix = -1;
+        for (NasClient client : nasClients) {
+            int prefix = client.match(address);
+            if (prefix > bestPrefix) {
+                best = client;
+                bestPrefix = prefix;
+            }
+        }
+        return best;
+    }
+
+    public void setUpstreams(Collection<RadiusUpstream> values) {
+        Map<String, RadiusUpstream> byName = HashMap.newHashMap(values.size());
+        values.forEach(upstream -> byName.put(
+                upstream.getName().toLowerCase(Locale.ROOT), upstream));
+        this.upstreams = Map.copyOf(byName);
+    }
+
+    public Collection<RadiusUpstream> getUpstreams() {
+        return upstreams.values();
+    }
+
+    /**
+     * @return the upstream RADIUS server of that name in radius.config, or null
+     */
+    public RadiusUpstream findUpstream(String name) {
+        return name == null ? null : upstreams.get(name.trim().toLowerCase(Locale.ROOT));
+    }
+
+    /**
+     * @return the configured client of that name, or null
+     */
+    public NasClient findNasClient(String name) {
+        return nasClients.stream().filter(client -> client.getName().equalsIgnoreCase(name))
+                .findFirst().orElse(null);
     }
 
     public boolean isUseUdpRadius() {
@@ -100,5 +143,28 @@ public class RadiusServerSettings {
 
     public void setExternalDictionary(String externalDictionary) {
         this.externalDictionary = externalDictionary;
+    }
+
+    /**
+     * CHAP and MSCHAPv2 need a RADIUS password per user that can be read back.
+     *
+     * @return the name of a client (UDP or RadSec) that may use one of them, if any
+     */
+    public Optional<String> legacyProtocolClient() {
+        Stream<NasClient> radSec = radSecSettings == null ? Stream.empty()
+                : radSecSettings.getClients().stream().map(RadSecClient::getNasClient);
+        return Stream.concat(nasClients.stream(), radSec)
+                .filter(client -> client.allowsProtocol(ProtocolType.CHAP)
+                        || client.allowsProtocol(ProtocolType.MSCHAPV2))
+                .map(NasClient::getName).findFirst();
+    }
+
+    /** @return the key that encrypts stored RADIUS passwords, or null if none is configured */
+    public SecretKey getCredentialKey() {
+        return credentialKey;
+    }
+
+    public void setCredentialKey(SecretKey credentialKey) {
+        this.credentialKey = credentialKey;
     }
 }

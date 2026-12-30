@@ -165,4 +165,40 @@
             <column name="CALLED_STATION_ID" type="VARCHAR(36)"/>
         </addColumn>
     </changeSet>
+
+    <!--
+      2.0.0:
+      - the shared secret of the device is no longer stored; it is read from radius.config
+        when a Disconnect-Request is sent
+      - columns that held values of the device were too narrow for what devices really send
+      - no foreign keys into the tables of Keycloak itself: they blocked accounting for users
+        of a user federation and tie this table to the schema of Keycloak
+      - indexes for the lookups of every accounting record and of the REST API
+    -->
+    <changeSet author="hasecon" id="dm-2.0.0">
+        <dropForeignKeyConstraint baseTableName="RADIUS_DM_SESSION" constraintName="fk_dm_session_realm"/>
+        <dropForeignKeyConstraint baseTableName="RADIUS_DM_SESSION" constraintName="fk_dm_session_user"/>
+        <dropForeignKeyConstraint baseTableName="RADIUS_DM_SESSION" constraintName="fk_dm_client_user"/>
+        <dropColumn tableName="RADIUS_DM_SESSION" columnName="SECRET"/>
+        <modifyDataType tableName="RADIUS_DM_SESSION" columnName="RADIUS_SESSION_ID" newDataType="VARCHAR(255)"/>
+        <modifyDataType tableName="RADIUS_DM_SESSION" columnName="CALLING_STATION_ID" newDataType="VARCHAR(255)"/>
+        <modifyDataType tableName="RADIUS_DM_SESSION" columnName="CALLED_STATION_ID" newDataType="VARCHAR(255)"/>
+        <modifyDataType tableName="RADIUS_DM_SESSION" columnName="NAS_PORT" newDataType="VARCHAR(64)"/>
+        <modifyDataType tableName="RADIUS_DM_SESSION" columnName="NAS_PORT_TYPE" newDataType="VARCHAR(64)"/>
+        <modifyDataType tableName="RADIUS_DM_SESSION" columnName="FRAMED_IP_ADDRESS" newDataType="VARCHAR(64)"/>
+        <addColumn tableName="RADIUS_DM_SESSION">
+            <column name="NAS_CLIENT" type="VARCHAR(255)"/>
+        </addColumn>
+        <createIndex tableName="RADIUS_DM_SESSION" indexName="IDX_RADIUS_DM_REALM_USER">
+            <column name="REALM_ID"/>
+            <column name="USER_NAME"/>
+        </createIndex>
+        <createIndex tableName="RADIUS_DM_SESSION" indexName="IDX_RADIUS_DM_REALM_STATION">
+            <column name="REALM_ID"/>
+            <column name="CALLED_STATION_ID"/>
+        </createIndex>
+        <createIndex tableName="RADIUS_DM_SESSION" indexName="IDX_RADIUS_DM_CREATED">
+            <column name="CREATED_DATE"/>
+        </createIndex>
+    </changeSet>
 </databaseChangeLog>

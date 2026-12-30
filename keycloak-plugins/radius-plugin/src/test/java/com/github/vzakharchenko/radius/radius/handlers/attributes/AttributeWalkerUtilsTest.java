@@ -59,17 +59,18 @@ public class AttributeWalkerUtilsTest {
         reset(role3);
 
         when(groupModel.getAttributes()).thenReturn(map);
+        // groupModel is a member's group; subGroupModel1 is its parent, subGroupModel2 its child
+        when(groupModel.getParent()).thenReturn(subGroupModel1);
         when(groupModel.getSubGroupsStream())
-                .thenAnswer(i -> Stream.of(subGroupModel1, subGroupModel2));
+                .thenAnswer(i -> Stream.of(subGroupModel2));
+        when(groupModel.getRoleMappingsStream()).thenAnswer(i -> Stream.empty());
         when(subGroupModel1.getAttributes()).thenReturn(map);
-        when(subGroupModel2.getAttributes()).thenReturn(map);
-        when(subGroupModel2.getSubGroupsStream())
-                .thenAnswer(i -> Stream.of(subGroupModel3));
-        when(subGroupModel2.getAttributes()).thenReturn(map);
-        when(subGroupModel2.getSubGroupsStream()).thenAnswer(i -> Stream.empty());
-        when(subGroupModel2.getRoleMappingsStream())
+        when(subGroupModel1.getRoleMappingsStream())
                 .thenAnswer(i -> Stream.of(role2));
-
+        when(subGroupModel2.getAttributes())
+                .thenReturn(Map.of("childOnly", Collections.singletonList("x")));
+        when(subGroupModel2.getSubGroupsStream()).thenAnswer(i -> Stream.empty());
+        when(subGroupModel2.getRoleMappingsStream()).thenAnswer(i -> Stream.empty());
         when(role.getAttributes()).thenReturn(mapRole);
         when(role.isComposite()).thenReturn(true);
         when(role.getCompositesStream())
@@ -90,7 +91,8 @@ public class AttributeWalkerUtilsTest {
         assertNotNull(attributes);
         assertEquals(attributes.size(), 6);
         assertTrue(attributes.containsKey("attribute"));
-        assertTrue(attributes.containsKey("attributeRole"));
+        assertTrue(attributes.containsKey("attributeRole"), "role of the parent group");
+        assertFalse(attributes.containsKey("childOnly"), "sub groups are not inherited");
         assertEquals(attributes.get("attribute").size(), 2);
         assertEquals(attributes.get("attributeRole").size(), 1);
     }

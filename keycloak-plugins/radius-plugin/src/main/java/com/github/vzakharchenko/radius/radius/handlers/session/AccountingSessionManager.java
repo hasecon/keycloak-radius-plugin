@@ -1,15 +1,17 @@
 package com.github.vzakharchenko.radius.radius.handlers.session;
 
+import com.github.vzakharchenko.radius.event.log.LogText;
 import com.github.vzakharchenko.radius.RadiusHelper;
 import com.github.vzakharchenko.radius.configuration.RadiusConfigHelper;
 import com.github.vzakharchenko.radius.models.CoASettings;
+import com.github.vzakharchenko.radius.models.NasClient;
 import com.github.vzakharchenko.radius.providers.IRadiusCOAProvider;
 import com.github.vzakharchenko.radius.radius.RadiusLibraryUtils;
 import com.github.vzakharchenko.radius.radius.handlers.clientconnection.RadiusClientConnection;
 import com.github.vzakharchenko.radius.radius.holder.IRadiusUserInfo;
-import com.github.vzakharchenko.radius.radius.holder.IRadiusUserInfoBuilder;
 import com.github.vzakharchenko.radius.radius.holder.IRadiusUserInfoGetter;
 import com.github.vzakharchenko.radius.radius.holder.RadiusUserInfoBuilder;
+import org.jboss.logging.Logger;
 import org.keycloak.common.ClientConnection;
 import org.keycloak.common.util.Time;
 import org.keycloak.models.*;
@@ -17,6 +19,7 @@ import org.tinyradius.packet.AccountingRequest;
 import org.tinyradius.util.RadiusEndpoint;
 
 import java.util.Objects;
+import java.util.Optional;
 
 import static com.github.vzakharchenko.radius.radius.handlers.session.RadiusAccountState.UNSUPPORTED;
 
@@ -25,6 +28,7 @@ public class AccountingSessionManager implements IAccountingSessionManager {
     public static final String RADIUS_SESSION_ID = "RADIUS_SESSION_ID";
     public static final String ACCT_SESSION_ID = "Acct-Session-Id";
     public static final String ACCT_STATUS_TYPE = "Acct-Status-Type";
+    private static final Logger LOGGER = Logger.getLogger(AccountingSessionManager.class);
     private final KeycloakSession session;
     private final AccountingRequest accountingRequest;
     private final RadiusEndpoint endpoint;
@@ -45,28 +49,42 @@ public class AccountingSessionManager implements IAccountingSessionManager {
 
     @Override
     public IAccountingSessionManager init() {
-
-        IRadiusUserInfoBuilder radiusUserInfoBuilder = RadiusUserInfoBuilder.create();
         RealmModel realm = RadiusHelper.getRealm(session, accountingRequest);
-        radiusUserInfoBuilder.realmModel(realm);
         userName = RadiusLibraryUtils.getUserName(accountingRequest);
-        UserModel user = RadiusLibraryUtils.getUserModel(session, userName, realm);
-        radiusUserInfoBuilder.userModel(user);
-        radiusUserInfoBuilder.addPassword(RadiusLibraryUtils
-                .getServiceAccountPassword(user, realm));
+        if (realm == null || !realm.isEnabled()) {
+            LOGGER.warnf("Accounting for %s ignored: unknown or disabled realm",
+                    LogText.safe(userName));
+            return this;
+        }
+        // user lookups need the realm on the session context (Keycloak 26 refuses them otherwise)
+        session.getContext().setRealm(realm);
+        initUserInfo(realm);
+        return this;
+    }
+
+    private void initUserInfo(RealmModel realm) {
         ClientConnection clientConnection = new RadiusClientConnection(endpoint.getAddress(),
                 accountingRequest);
-        radiusUserInfoBuilder.clientConnection(clientConnection).address(endpoint.getAddress())
-                .clientModel(RadiusLibraryUtils.getClient(clientConnection,
-                        session, realm)).radiusSecret(endpoint.getSecret());
-        this.radiusUserInfoGetter = radiusUserInfoBuilder.getRadiusUserInfoGetter();
+        ClientModel client = RadiusLibraryUtils.getClient(clientConnection, session, realm);
+        UserModel user = RadiusLibraryUtils.getUserModel(session, userName, realm);
+        if (client == null || user == null) {
+            LOGGER.warnf("Accounting for %s ignored: no enabled RADIUS client or unknown user",
+                    LogText.safe(userName));
+            return;
+        }
+        this.radiusUserInfoGetter = RadiusUserInfoBuilder.create().realmModel(realm)
+                .userModel(user).clientModel(client)
+                .addPassword(RadiusLibraryUtils.getServiceAccountPassword(user, realm))
+                .clientConnection(clientConnection).address(endpoint.getAddress())
+                .radiusSecret(endpoint.getSecret()).getRadiusUserInfoGetter();
         KeycloakSessionUtils.addRadiusUserInfo(session, radiusUserInfoGetter);
-        return this;
     }
 
     @Override
     public IAccountingSessionManager updateContext() {
-        KeycloakSessionUtils.context(session, radiusUserInfoGetter);
+        if (radiusUserInfoGetter != null) {
+            KeycloakSessionUtils.context(session, radiusUserInfoGetter);
+        }
         return this;
     }
 
@@ -82,13 +100,14 @@ public class AccountingSessionManager implements IAccountingSessionManager {
 
     private UserSessionModel getSession(String sessionId) {
         IRadiusUserInfo radiusUserInfo = radiusUserInfoGetter.getRadiusUserInfo();
-        return session.sessions()
-            .getUserSessionsStream(radiusUserInfo.getRealmModel(), radiusUserInfo.getClientModel())
-                 .filter(sm -> {
-                     authClientSession = findAuthClientSession(sm, sessionId);
-                     return authClientSession != null && Objects.equals(sm.getUser().getId(),
-                         radiusUserInfo.getUserModel().getId());
-                 }).findFirst().orElse(null);
+        // only the sessions of this user are read, never all sessions of the RADIUS client
+        Optional<UserSessionModel> found = session.sessions()
+                .getUserSessionsStream(radiusUserInfo.getRealmModel(),
+                        radiusUserInfo.getUserModel())
+                .filter(sm -> findAuthClientSession(sm, sessionId) != null)
+                .findFirst();
+        authClientSession = found.map(sm -> findAuthClientSession(sm, sessionId)).orElse(null);
+        return found.orElse(null);
     }
 
     private void initSession(String sessionId) {
@@ -101,9 +120,25 @@ public class AccountingSessionManager implements IAccountingSessionManager {
         authClientSession.setNote(RADIUS_SESSION_ID, sessionId);
     }
 
+    private boolean loginIsProven(IRadiusUserInfo radiusUserInfo) {
+        NasClient device = NasClient.of(session);
+        return device != null && !device.isAccountingRequiresLogin()
+                || AcceptProof.isIn(accountingRequest, session,
+                radiusUserInfo.getRealmModel(), radiusUserInfo.getUserModel());
+    }
+
     private UserSessionModel startSession(String sessionId) {
-        if (sessionModel == null) {
-            IRadiusUserInfo radiusUserInfo = radiusUserInfoGetter.getRadiusUserInfo();
+        IRadiusUserInfo radiusUserInfo = radiusUserInfoGetter.getRadiusUserInfo();
+        String refusal = RadiusLibraryUtils.loginRefusalReason(radiusUserInfo.getUserModel());
+        if (refusal != null) {
+            LOGGER.warnf("Accounting Start for %s creates no session: %s",
+                    LogText.safe(userName), refusal);
+        } else if (!loginIsProven(radiusUserInfo)) {
+            LOGGER.warnf("Accounting Start for %s creates no session: it does not carry the "
+                    + "Class attribute of an Access-Accept of the last %d minutes for this "
+                    + "user and device", LogText.safe(userName),
+                    AcceptProof.VALIDITY.toMinutes());
+        } else if (sessionModel == null) {
             UserSessionProvider sessions = session.sessions();
             sessionModel = sessions
                     .createUserSession(null, radiusUserInfo.getRealmModel(),
@@ -128,6 +163,9 @@ public class AccountingSessionManager implements IAccountingSessionManager {
     @Override
     @SuppressWarnings("PMD.UnusedAssignment") // a PMD false positive
     public IAccountingSessionManager manageSession() {
+        if (radiusUserInfoGetter == null) {
+            return this;
+        }
         String sessionId = RadiusLibraryUtils.getAttributeValue(accountingRequest,
                 ACCT_SESSION_ID);
         RadiusAccountState radiusAccountState = getRadiusAccountState();
@@ -163,15 +201,19 @@ public class AccountingSessionManager implements IAccountingSessionManager {
 
 
     @Override
-    public void logout() {
+    public Runnable logout() {
+        if (radiusUserInfoGetter == null) {
+            return null;
+        }
         RadiusAccountState radiusAccountState = getRadiusAccountState();
         CoASettings coA = RadiusConfigHelper.getConfig().getRadiusSettings().getCoASettings();
         if (radiusAccountState != UNSUPPORTED && coA.isUseCoAPackage()) {
             IRadiusCOAProvider provider = session.getProvider(IRadiusCOAProvider.class);
             if (provider != null) {
-                provider.logout(accountingRequest, session);
+                return provider.logout(accountingRequest, session);
             }
         }
+        return null;
     }
 
     private void updateSession() {

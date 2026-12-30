@@ -18,6 +18,20 @@ public class KeycloakSessionUtilsTest extends AbstractRadiusTest {
         assertFalse(KeycloakSessionUtils.isActiveSession(session, "test", REALM_RADIUS_ID));
     }
 
+    /** The scheduled check has no realm of its own: it is bound before the lookup. */
+    @Test
+    public void realmIsBoundBeforeTheSessionIsLookedUp() {
+        assertTrue(KeycloakSessionUtils.isActiveSession(session, "test", REALM_RADIUS_ID));
+        org.mockito.InOrder order = inOrder(keycloakContext, userSessionProvider);
+        order.verify(keycloakContext).setRealm(realmModel);
+        order.verify(userSessionProvider).getUserSession(realmModel, "test");
+    }
+
+    @Test
+    public void sessionOfARealmThatIsGoneIsNotActive() {
+        assertFalse(KeycloakSessionUtils.isActiveSession(session, "test", "deleted-realm"));
+    }
+
     @Test
     public void getRadiusInfo() {
         assertNotNull(KeycloakSessionUtils.getRadiusUserInfo(session));

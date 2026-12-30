@@ -1,77 +1,126 @@
 package com.github.vzakharchenko.radius.dm.logout;
 
-import com.github.vzakharchenko.radius.coa.ICoAExceptionHandler;
-import com.github.vzakharchenko.radius.coa.RadiusCoAClientHelper;
+import com.github.vzakharchenko.radius.event.log.LogText;
 import com.github.vzakharchenko.radius.configuration.RadiusConfigHelper;
 import com.github.vzakharchenko.radius.dm.jpa.DisconnectMessageManager;
 import com.github.vzakharchenko.radius.dm.jpa.DmTableManager;
 import com.github.vzakharchenko.radius.dm.models.DisconnectMessageModel;
 import com.github.vzakharchenko.radius.dm.models.DisconnectMessageModelBuilder;
-import com.github.vzakharchenko.radius.event.log.EventLoggerUtils;
+import com.github.vzakharchenko.radius.models.NasClient;
 import com.github.vzakharchenko.radius.providers.IRadiusCOAProvider;
 import com.github.vzakharchenko.radius.providers.IRadiusCOAProviderFactory;
-import com.github.vzakharchenko.radius.radius.RadiusLibraryUtils;
-import com.github.vzakharchenko.radius.radius.dictionary.DictionaryLoader;
 import com.github.vzakharchenko.radius.radius.handlers.session.AccountingSessionManager;
 import com.github.vzakharchenko.radius.radius.handlers.session.KeycloakSessionUtils;
 import com.github.vzakharchenko.radius.radius.handlers.session.RadiusAccountState;
 import com.github.vzakharchenko.radius.radius.holder.IRadiusUserInfo;
 import org.jboss.logging.Logger;
 import org.keycloak.Config;
-import org.keycloak.events.EventType;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.KeycloakSessionFactory;
 import org.keycloak.models.utils.KeycloakModelUtils;
 import org.keycloak.timer.TimerProvider;
-import org.tinyradius.dictionary.Dictionary;
 import org.tinyradius.packet.AccountingRequest;
-import org.tinyradius.packet.PacketType;
-import org.tinyradius.packet.RadiusPacket;
-import org.tinyradius.util.RadiusEndpoint;
 
 import java.net.InetSocketAddress;
+import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
-import static org.tinyradius.packet.RadiusPackets.nextPacketId;
-
+/**
+ * Keeps a record of the RADIUS sessions that accounting reports, and tells the device to end
+ * a session whose Keycloak session is gone: when the device reports on it, and once a minute
+ * for all sessions on record.
+ */
 public class RadiusLogout implements IRadiusCOAProvider,
         IRadiusCOAProviderFactory<IRadiusCOAProvider> {
 
     public static final String RADIUS_LOGOUT_FACTORY = "radius-logout-factory";
-    public static final String ERROR_CAUSE = "Error-Cause";
+    public static final String CLEAR_SESSIONS_TASK = "ClearExpiredRadiusSessions";
     public static final String ACCT_TERMINATE_CAUSE = "Acct-Terminate-Cause";
+    /** One run does not take on more: an unreachable device costs seconds each time. */
+    public static final int MAX_JOBS_PER_SWEEP = 50;
 
     private static final Logger LOGGER = Logger.getLogger(RadiusLogout.class);
+    private static final long SWEEP_INTERVAL_MILLIS = 60_000L;
+
+    private final AtomicBoolean sweeping = new AtomicBoolean();
+    /** Disconnect-Requests wait for the device; they must not hold up anybody else. */
+    private final ExecutorService worker = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "radius-disconnect");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private KeycloakSessionFactory sessionFactory;
+    private DisconnectSender sender;
 
     @Override
     public IRadiusCOAProvider create(KeycloakSession session) {
-        return this;
+        return new RadiusLogoutProvider(this);
     }
 
     @Override
     public void init(Config.Scope config) {
-
+        // nothing to configure
     }
 
-    private String getIp(DisconnectMessageModel dmm) {
-        return dmm.getNasIp() == null || dmm.getNasIp().isEmpty()
-                ? dmm.getAddress() : dmm.getNasIp();
-    }
-
-
+    /**
+     * The scheduled check. Keycloak runs all its scheduled tasks on one timer thread, so the
+     * work is handed over at once; a check that is still running is not started again.
+     */
     protected void checkSessions(KeycloakSession session) {
-        DmTableManager disconnectMessageManager = new DisconnectMessageManager(session);
-        List<DisconnectMessageModel> sessions = disconnectMessageManager
-                .getAllActiveSessions();
-        for (DisconnectMessageModel dmm : sessions) {
-            if (!KeycloakSessionUtils.isActiveSession(session,
-                    dmm.getKeycloakSessionId(), dmm.getRealmId())) {
-                requestCoA(session, dmm, new RadiusEndpoint(
-                                new InetSocketAddress(getIp(dmm),
-                                        RadiusConfigHelper.getCoASettings().getCoaPort()),
-                                dmm.getSecret()),
-                        ex -> disconnectMessageManager.increaseEndAttempts(dmm, ex.getMessage()));
+        if (sweeping.compareAndSet(false, true)) {
+            try {
+                worker.execute(this::sweep);
+            } catch (RejectedExecutionException e) {
+                sweeping.set(false);
+                LOGGER.debug("the check of RADIUS sessions is not started: shutting down", e);
             }
+        }
+    }
+
+    /** Ends sessions whose Keycloak session is gone, then deletes old records. */
+    protected void sweep() {
+        try {
+            List<DisconnectJob> jobs = KeycloakModelUtils.runJobInTransactionWithResult(
+                    sessionFactory, this::expiredSessions);
+            jobs.forEach(sender::execute);
+            Instant endedBefore = Instant.now().minus(RadiusConfigHelper
+                    .getCoASettings().getRetention());
+            int purged = KeycloakModelUtils.runJobInTransactionWithResult(sessionFactory,
+                    session -> new DisconnectMessageManager(session)
+                            .purgeEndedSessions(endedBefore));
+            if (purged > 0) {
+                LOGGER.infof("Removed %d ended RADIUS sessions from the record", purged);
+            }
+        } catch (RuntimeException e) {
+            LOGGER.error("the check of RADIUS sessions failed", e);
+        } finally {
+            sweeping.set(false);
+        }
+    }
+
+    private List<DisconnectJob> expiredSessions(KeycloakSession session) {
+        return new DisconnectMessageManager(session).getAllActiveSessions().stream()
+                .filter(dmm -> keycloakSessionIsGone(session, dmm))
+                .limit(MAX_JOBS_PER_SWEEP)
+                .map(dmm -> sender.prepare(session, dmm))
+                .filter(Objects::nonNull).toList();
+    }
+
+    /** A record that cannot be checked is left for the next run; the others go on. */
+    private static boolean keycloakSessionIsGone(KeycloakSession session,
+                                                 DisconnectMessageModel dmm) {
+        try {
+            return !KeycloakSessionUtils.isActiveSession(session,
+                    dmm.getKeycloakSessionId(), dmm.getRealmId());
+        } catch (RuntimeException e) {
+            LOGGER.warn("RADIUS session " + LogText.safe(dmm.getRadiusSessionId())
+                    + " could not be checked", e);
+            return false;
         }
     }
 
@@ -81,18 +130,22 @@ public class RadiusLogout implements IRadiusCOAProvider,
                 new RadiusClusterAwareScheduledTaskRunner(
                         session.getKeycloakSessionFactory(),
                         this::checkSessions,
-                        60_000),
-                60_000, "ClearExpiredRadiusSessions");
+                        CLEAR_SESSIONS_TASK,
+                        SWEEP_INTERVAL_MILLIS),
+                SWEEP_INTERVAL_MILLIS, CLEAR_SESSIONS_TASK);
     }
 
     @Override
     public void postInit(KeycloakSessionFactory factory) {
+        this.sessionFactory = factory;
+        this.sender = new DisconnectSender(factory);
         KeycloakModelUtils.runJobInTransaction(factory, this::timerSessions);
     }
 
+    /** Called once, when Keycloak stops; not at the end of a session. */
     @Override
     public void close() {
-
+        worker.shutdownNow();
     }
 
     @Override
@@ -101,8 +154,19 @@ public class RadiusLogout implements IRadiusCOAProvider,
     }
 
 
-    private String getAttr(String name, AccountingRequest request) {
+    private static String getAttr(String name, AccountingRequest request) {
         return request.getAttributeValue(name);
+    }
+
+    /** The literal IP address: no reverse DNS lookup, whose answer the peer could control. */
+    private static String sourceIp(InetSocketAddress address) {
+        return address.getAddress() == null ? address.getHostString()
+                : address.getAddress().getHostAddress();
+    }
+
+    private static String nasClientName(KeycloakSession session) {
+        NasClient nasClient = NasClient.of(session);
+        return nasClient == null ? null : nasClient.getName();
     }
 
     @Override
@@ -113,8 +177,8 @@ public class RadiusLogout implements IRadiusCOAProvider,
                 .getRadiusUserInfo(session).getRadiusUserInfo();
         DisconnectMessageModel dm = DisconnectMessageModelBuilder.create()
                 .radiusSessionId(getAttr("Acct-Session-Id", request))
-                .address(radiusUserInfo.getAddress().getHostName())
-                .secret(radiusUserInfo.getRadiusSecret())
+                .address(sourceIp(radiusUserInfo.getAddress()))
+                .nasClient(nasClientName(session))
                 .realmId(radiusUserInfo.getRealmModel().getId())
                 .userId(radiusUserInfo.getUserModel().getId())
                 .clientId(radiusUserInfo.getClientModel().getId())
@@ -129,103 +193,16 @@ public class RadiusLogout implements IRadiusCOAProvider,
         new DisconnectMessageManager(session).saveRadiusSession(dm);
     }
 
-
-    protected void prepareDisconnectMessagePacket(RadiusPacket dmPacket,
-                                                  DisconnectMessageModel dm) {
-        dmPacket.addAttribute("Acct-Session-Id", dm.getRadiusSessionId());
-        if (dm.getNasIp() != null) {
-            dmPacket.addAttribute("NAS-IP-Address", dm.getNasIp());
+    /**
+     * @return true if the record was made by the device that now reports on the session; a
+     * device cannot end or disconnect the sessions of another
+     */
+    protected static boolean sameDevice(DisconnectMessageModel dm, KeycloakSession session,
+                                        IRadiusUserInfo radiusUserInfo) {
+        if (dm.getNasClient() != null) {
+            return dm.getNasClient().equals(nasClientName(session));
         }
-        if (dm.getCallingStationId() != null) {
-            dmPacket.addAttribute("Calling-Station-Id", dm.getCallingStationId());
-        }
-        RadiusLibraryUtils.setUserName(dmPacket, dm.getUserName());
-        if (dm.getNasPort() != null) {
-            dmPacket.addAttribute("NAS-Port", dm.getNasPort());
-        }
-        if (dm.getNasPortType() != null) {
-            dmPacket.addAttribute("NAS-Port-Type", dm.getNasPortType());
-        }
-
-        if (dm.getFramedIp() != null) {
-            dmPacket.addAttribute("Framed-IP-Address", dm.getFramedIp());
-        }
-        if (dm.getCalledStationId() != null) {
-            dmPacket.addAttribute("Called-Station-Id", dm.getCalledStationId());
-        }
-    }
-
-
-    protected RadiusEndpoint getRadiusEndpoint(DisconnectMessageModel dm,
-                                               IRadiusUserInfo radiusUserInfo) {
-        return new RadiusEndpoint(new InetSocketAddress(dm.getNasIp(), RadiusConfigHelper
-                .getCoASettings().getCoaPort()),
-                radiusUserInfo.getRadiusSecret());
-    }
-
-    protected RadiusEndpoint getRadiusHostEndpoint(DisconnectMessageModel dm,
-                                                   IRadiusUserInfo radiusUserInfo) {
-        return new RadiusEndpoint(new InetSocketAddress(dm.getAddress(), RadiusConfigHelper
-                .getCoASettings().getCoaPort()),
-                radiusUserInfo.getRadiusSecret());
-    }
-
-    protected void sendErrorEvent(
-            KeycloakSession session,
-            RadiusPacket answer
-
-    ) {
-        IRadiusUserInfo radiusUserInfo = KeycloakSessionUtils
-                .getRadiusSessionInfo(session);
-        if (radiusUserInfo != null) {
-            EventLoggerUtils.createEvent(session,
-                            radiusUserInfo.getRealmModel(),
-                            radiusUserInfo.getClientModel(),
-                            radiusUserInfo.getClientConnection())
-                    .user(radiusUserInfo.getUserModel()).event(EventType.LOGOUT_ERROR)
-                    .error("Radius Logout Fail with message " +
-                            answer.getAttributeValue(ERROR_CAUSE));
-        }
-    }
-
-    protected void endSession(KeycloakSession session, DisconnectMessageModel dm) {
-        DmTableManager disconnectMessageManager =
-                new DisconnectMessageManager(session);
-        disconnectMessageManager.successEndSession(dm);
-    }
-
-    protected void errorSession(KeycloakSession session,
-                                DisconnectMessageModel dm, RadiusPacket answer) {
-        DmTableManager disconnectMessageManager =
-                new DisconnectMessageManager(session);
-        disconnectMessageManager.failEndSession(dm, answer.getAttributeValue(ERROR_CAUSE));
-    }
-
-    protected void answerHandler(RadiusPacket answer,
-                                 KeycloakSession session,
-                                 DisconnectMessageModel dm) {
-        if (answer.getType() == PacketType.DISCONNECT_ACK) {
-            endSession(session, dm);
-        } else {
-            errorSession(session, dm, answer);
-            sendErrorEvent(session, answer);
-        }
-    }
-
-    protected void requestCoA(KeycloakSession session,
-                              DisconnectMessageModel dmm,
-                              RadiusEndpoint radiusEndpoint,
-                              ICoAExceptionHandler exceptionHandler) {
-        Dictionary dictionary = DictionaryLoader.getInstance().loadDictionary(session);
-        RadiusCoAClientHelper.requestCoA(dictionary, radiusClient -> {
-            RadiusPacket radiusPacket = new RadiusPacket(dictionary,
-                    PacketType.DISCONNECT_REQUEST, nextPacketId());
-            prepareDisconnectMessagePacket(radiusPacket, dmm);
-            LOGGER.info("Send CoA request to " + radiusEndpoint.getAddress());
-            RadiusPacket answer = radiusClient.communicate(radiusPacket,
-                    radiusEndpoint).syncUninterruptibly().getNow();
-            answerHandler(answer, session, dmm);
-        }, exceptionHandler);
+        return Objects.equals(dm.getAddress(), sourceIp(radiusUserInfo.getAddress()));
     }
 
     protected boolean isDeviceRequest(DmTableManager disconnectMessageManager,
@@ -244,17 +221,39 @@ public class RadiusLogout implements IRadiusCOAProvider,
     }
 
     @Override
-    public void logout(AccountingRequest request, KeycloakSession session) {
+    public Runnable logout(AccountingRequest request, KeycloakSession session) {
         IRadiusUserInfo radiusUserInfo = KeycloakSessionUtils
                 .getRadiusSessionInfo(session);
         DmTableManager disconnectMessageManager =
                 new DisconnectMessageManager(session);
         DisconnectMessageModel dm = disconnectMessageManager.
-                getDisconnectMessage(request.getUserName(),
-                        getAttr("Acct-Session-Id", request));
-        if (dm != null && !isDeviceRequest(disconnectMessageManager, request, dm)) {
-            requestCoA(session, dm, getRadiusEndpoint(dm, radiusUserInfo), null);
-            requestCoA(session, dm, getRadiusHostEndpoint(dm, radiusUserInfo), null);
+                getDisconnectMessage(radiusUserInfo.getRealmModel().getId(),
+                        request.getUserName(), getAttr("Acct-Session-Id", request));
+        if (dm == null) {
+            return null;
         }
+        if (!sameDevice(dm, session, radiusUserInfo)) {
+            LOGGER.warnf("accounting for RADIUS session %s ignored: it was started by "
+                    + "another device", LogText.safe(dm.getRadiusSessionId()));
+            return null;
+        }
+        if (isDeviceRequest(disconnectMessageManager, request, dm)) {
+            return null;
+        }
+        DisconnectJob job = sender.prepare(session, dm);
+        return job == null ? null : () -> submit(job);
+    }
+
+    private void submit(DisconnectJob job) {
+        try {
+            worker.execute(() -> sender.execute(job));
+        } catch (RejectedExecutionException e) {
+            LOGGER.debug("Disconnect-Request not sent: shutting down", e);
+        }
+    }
+
+    // use for testing only
+    /* default */ void setSender(DisconnectSender sender) {
+        this.sender = sender;
     }
 }

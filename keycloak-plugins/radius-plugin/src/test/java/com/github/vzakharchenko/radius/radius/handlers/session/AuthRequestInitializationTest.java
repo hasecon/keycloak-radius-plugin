@@ -1,5 +1,8 @@
 package com.github.vzakharchenko.radius.radius.handlers.session;
 
+import java.util.concurrent.TimeUnit;
+import org.keycloak.models.credential.PasswordCredentialModel;
+import org.keycloak.models.PasswordPolicy;
 import com.github.vzakharchenko.radius.password.RadiusCredentialModel;
 import com.github.vzakharchenko.radius.test.AbstractRadiusTest;
 import com.github.vzakharchenko.radius.test.ModelBuilder;
@@ -16,6 +19,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Stream;
 
+import static org.mockito.Mockito.mock;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
@@ -57,6 +61,35 @@ public class AuthRequestInitializationTest extends AbstractRadiusTest {
 //        assertEquals(radiusUserInfo.getRealmModel(), realmModel);
 //        assertEquals(radiusUserInfo.getPasswords().size(), 1);
 //        assertEquals(radiusUserInfo.getPasswords().get(0), "secret");
+    }
+
+    /** H15: RADIUS cannot make the user choose a new password, so it refuses an old one. */
+    @Test
+    public void expiredKeycloakPasswordIsRefused() {
+        PasswordPolicy policy = mock(PasswordPolicy.class);
+        when(policy.getDaysToExpirePassword()).thenReturn(30);
+        when(realmModel.getPasswordPolicy()).thenReturn(policy);
+        CredentialModel old = new CredentialModel();
+        old.setCreatedDate(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(31));
+        when(subjectCredentialManager
+                .getStoredCredentialsByTypeStream(PasswordCredentialModel.TYPE))
+                .thenAnswer(i -> Stream.of(old));
+        assertFalse(authRequestInitialization
+                .init(inetSocketAddress, USER, authProtocol, session));
+    }
+
+    @Test
+    public void recentKeycloakPasswordIsAccepted() {
+        PasswordPolicy policy = mock(PasswordPolicy.class);
+        when(policy.getDaysToExpirePassword()).thenReturn(30);
+        when(realmModel.getPasswordPolicy()).thenReturn(policy);
+        CredentialModel recent = new CredentialModel();
+        recent.setCreatedDate(System.currentTimeMillis());
+        when(subjectCredentialManager
+                .getStoredCredentialsByTypeStream(PasswordCredentialModel.TYPE))
+                .thenAnswer(i -> Stream.of(recent));
+        assertTrue(authRequestInitialization
+                .init(inetSocketAddress, USER, authProtocol, session));
     }
 
     @Test
@@ -141,7 +174,8 @@ public class AuthRequestInitializationTest extends AbstractRadiusTest {
         when(userSessionProvider.getUserSessionsStream(realmModel, userModel))
                 .thenAnswer(i -> Stream.empty());
         authRequestInitialization
-                .afterAuth(2, session);
+                .afterAuth(AuthOutcome.ACCEPTED, session,
+                        new AuthSubject(REALM_RADIUS_ID, USER, CLIENT_ID, clientConnection));
     }
 
     @Test
@@ -149,7 +183,8 @@ public class AuthRequestInitializationTest extends AbstractRadiusTest {
         when(userSessionProvider.getUserSessionsStream(realmModel, userModel))
                 .thenAnswer(i -> Stream.empty());
         authRequestInitialization
-                .afterAuth(3, session);
+                .afterAuth(AuthOutcome.WRONG_CREDENTIALS, session,
+                        new AuthSubject(REALM_RADIUS_ID, USER, CLIENT_ID, clientConnection));
     }
 
     @Test
@@ -157,7 +192,8 @@ public class AuthRequestInitializationTest extends AbstractRadiusTest {
         when(userSessionProvider.getUserSessionsStream(realmModel, userModel))
                 .thenAnswer(i -> Stream.empty());
         authRequestInitialization
-                .afterAuth(4, session);
+                .afterAuth(AuthOutcome.REFUSED, session,
+                        new AuthSubject(REALM_RADIUS_ID, USER, CLIENT_ID, clientConnection));
     }
 
     @Test
@@ -165,7 +201,8 @@ public class AuthRequestInitializationTest extends AbstractRadiusTest {
         RealmProvider realmProvider = getProvider(RealmProvider.class);
         when(realmProvider.getRealm(REALM_RADIUS_ID)).thenReturn(null);
         authRequestInitialization
-                .afterAuth(4, session);
+                .afterAuth(AuthOutcome.REFUSED, session,
+                        new AuthSubject(REALM_RADIUS_ID, USER, CLIENT_ID, clientConnection));
     }
 
 

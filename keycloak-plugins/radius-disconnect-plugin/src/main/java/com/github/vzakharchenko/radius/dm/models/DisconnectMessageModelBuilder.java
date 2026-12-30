@@ -36,8 +36,8 @@ public final class DisconnectMessageModelBuilder {
         return this;
     }
 
-    public DisconnectMessageModelBuilder secret(String secret) {
-        disconnectMessageModel.setSecret(secret);
+    public DisconnectMessageModelBuilder nasClient(String nasClient) {
+        disconnectMessageModel.setNasClient(nasClient);
         return this;
     }
 

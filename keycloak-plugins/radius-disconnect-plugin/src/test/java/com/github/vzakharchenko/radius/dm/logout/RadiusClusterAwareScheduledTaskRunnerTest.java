@@ -33,9 +33,9 @@ public class RadiusClusterAwareScheduledTaskRunnerTest extends AbstractRadiusTes
                     @Override
                     public void run(KeycloakSession session) {
                     }
-                }, 3000);
+                }, "test-task", 3000);
         clusterAwareScheduledTaskRunner.run();
-        verify(provider).executeIfNotExecuted(anyString(), anyInt(), any());
+        verify(provider).executeIfNotExecuted(eq("test-task"), eq(3), any());
     }
 
     @Test
@@ -49,9 +49,9 @@ public class RadiusClusterAwareScheduledTaskRunnerTest extends AbstractRadiusTes
                     @Override
                     public void run(KeycloakSession session) {
                     }
-                }, 3000);
+                }, "test-task", 3000);
         clusterAwareScheduledTaskRunner.run();
-        verify(provider).executeIfNotExecuted(anyString(), anyInt(), any());
+        verify(provider).executeIfNotExecuted(eq("test-task"), eq(3), any());
     }
 
     @Test
@@ -69,7 +69,7 @@ public class RadiusClusterAwareScheduledTaskRunnerTest extends AbstractRadiusTes
                     @Override
                     public void run(KeycloakSession session) {
                     }
-                }, 3000);
+                }, "test-task", 3000);
         clusterAwareScheduledTaskRunner.run();
         verify(provider).executeIfNotExecuted(
                 anyString(), anyInt(), any());

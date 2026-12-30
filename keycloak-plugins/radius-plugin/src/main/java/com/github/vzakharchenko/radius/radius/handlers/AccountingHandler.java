@@ -1,7 +1,9 @@
 package com.github.vzakharchenko.radius.radius.handlers;
 
+import com.github.vzakharchenko.radius.models.NasClient;
 import com.github.vzakharchenko.radius.providers.IRadiusAccountHandlerProvider;
 import com.github.vzakharchenko.radius.providers.IRadiusAccountHandlerProviderFactory;
+import com.github.vzakharchenko.radius.providers.IUpstreamCall;
 import com.github.vzakharchenko.radius.radius.RadiusLibraryUtils;
 import com.github.vzakharchenko.radius.radius.handlers.session.AccountingSessionManager;
 import com.github.vzakharchenko.radius.radius.handlers.session.IAccountingSessionManager;
@@ -40,33 +42,52 @@ public class AccountingHandler
                 .equalsIgnoreCase(acctType));
     }
 
-    private void successResponse(
-            KeycloakSession session,
-            ChannelHandlerContext ctx,
-            RequestCtx msg) {
-        RadiusPacket request = msg.getRequest();
-        RadiusPacket answer = RadiusPackets.create(request.getDictionary(),
+    private static RadiusPacket accountingResponse(RadiusPacket request) {
+        return RadiusPackets.create(request.getDictionary(),
                 ACCOUNTING_RESPONSE, request.getIdentifier());
-        radiusResponse(session, ctx, msg, answer);
+    }
+
+    /**
+     * What the transaction of an accounting record leaves behind: the acknowledgement, the
+     * call to the upstream server it still depends on, and work for afterwards.
+     */
+    private record Accounted(RadiusPacket answer, IUpstreamCall upstream, Runnable afterwards) {
+    }
+
+    private Accounted account(KeycloakSession session, AccountingRequest request,
+                              RequestCtx msg) {
+        IAccountingSessionManager manageSession = new AccountingSessionManager(
+                request,
+                session,
+                msg.getEndpoint()
+        ).init().updateContext().manageSession();
+        Runnable afterwards = manageSession.isValidSession() ? null : manageSession.logout();
+        RadiusPacket answer = accountingResponse(request);
+        return new Accounted(answer, prepareProxy(session, msg, answer), afterwards);
     }
 
     protected void channelRead(ChannelHandlerContext ctx, RequestCtx msg) {
         final RadiusPacket request = msg.getRequest();
-
-        if (isRequestFromRadius(request)) {
-            KeycloakModelUtils.runJobInTransaction(sessionFactory, session -> {
-                IAccountingSessionManager manageSession = new AccountingSessionManager(
-                        (AccountingRequest) request,
-                        session,
-                        msg.getEndpoint()
-                ).init().updateContext().manageSession();
-                if (!manageSession.isValidSession()) {
-                    manageSession.logout();
-                }
-                successResponse(session, ctx, msg);
-            });
-        } else {
-            successResponse(null, ctx, msg);
+        if (!isRequestFromRadius(request)) {
+            send(ctx, msg, accountingResponse(request));
+            return;
+        }
+        NasClient nasClient = NasClientResolver.resolve(ctx, msg.getEndpoint().getAddress());
+        if (nasClient == null || !nasClient.isAccounting()) {
+            LOGGER.warn("Accounting-Request dropped: the sender is not a configured "
+                    + "client, or accounting is switched off for it");
+            return;
+        }
+        Accounted accounted = KeycloakModelUtils.runJobInTransactionWithResult(sessionFactory,
+                session -> {
+                    nasClient.attachTo(session);
+                    return account(session, (AccountingRequest) request, msg);
+                });
+        // sent after the commit, and after the upstream server confirmed: the device stops
+        // retransmitting only once the data is stored
+        send(ctx, msg, callUpstream(accounted.upstream(), msg, accounted.answer()));
+        if (accounted.afterwards() != null) {
+            accounted.afterwards().run();
         }
     }
 
@@ -75,8 +96,8 @@ public class AccountingHandler
         try {
             channelRead(ctx, msg);
         } catch (RuntimeException e) {
-            LOGGER.error("Request Fail " + e.getMessage(), e);
-            successResponse(null, ctx, msg);
+            // no Accounting-Response: the device keeps the record and sends it again
+            LOGGER.error("Accounting-Request not processed, it is not acknowledged", e);
         }
     }
 

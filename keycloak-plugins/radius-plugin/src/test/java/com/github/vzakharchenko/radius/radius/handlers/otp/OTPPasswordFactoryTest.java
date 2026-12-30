@@ -22,6 +22,16 @@ import static org.keycloak.models.credential.OTPCredentialModel.TOTP;
 import static org.mockito.Mockito.when;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertNotNull;
+import org.keycloak.credential.CredentialInput;
+import org.mockito.ArgumentCaptor;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertTrue;
 
 public class OTPPasswordFactoryTest extends AbstractRadiusTest {
     public static final String CRED_ID = "credId";
@@ -95,9 +105,53 @@ public class OTPPasswordFactoryTest extends AbstractRadiusTest {
 
     @Test
     public void testValidOTP() {
-        otpPasswordFactory.validOTP(session,
-                "1234",
-                CRED_ID,
-                OTPCredentialModel.TYPE);
+        assertFalse(otpPasswordFactory.validOTP(session, "1234", CRED_ID));
+    }
+
+    private OTPCredentialProvider keycloakOtpProvider(boolean accepts) {
+        OTPCredentialProvider provider = mock(OTPCredentialProvider.class);
+        when(provider.isValid(any(), any(), any())).thenReturn(accepts);
+        when(session.getProvider(CredentialProvider.class,
+                OTPCredentialProviderFactory.PROVIDER_ID)).thenReturn(provider);
+        return provider;
+    }
+
+    private String currentCode() {
+        return otpPasswordFactory.getOTPs(session).getOtpHolderMap().get(CRED_ID)
+                .getPasswords().getFirst();
+    }
+
+    /** H5: Keycloak gets to use up the code, so a TOTP code works once and HOTP moves on. */
+    @Test
+    public void acceptedPasswordEndingWithACodeUsesUpThatCode() {
+        String code = currentCode();
+        OTPCredentialProvider provider = keycloakOtpProvider(true);
+        when(radiusUserInfo.getActivePassword()).thenReturn("the-password" + code);
+
+        assertTrue(otpPasswordFactory.consumeUsedOtp(session));
+
+        ArgumentCaptor<CredentialInput> input = ArgumentCaptor.forClass(CredentialInput.class);
+        verify(provider).isValid(eq(realmModel), eq(userModel), input.capture());
+        assertEquals(input.getValue().getChallengeResponse(), code);
+        assertEquals(input.getValue().getCredentialId(), CRED_ID);
+        assertEquals(input.getValue().getType(), OTPCredentialModel.TYPE);
+    }
+
+    @Test
+    public void codeThatKeycloakRefusesFailsTheLogin() {
+        String code = currentCode();
+        keycloakOtpProvider(false);
+        when(radiusUserInfo.getActivePassword()).thenReturn(code);
+        assertFalse(otpPasswordFactory.consumeUsedOtp(session), "a used code must not work");
+    }
+
+    @Test
+    public void passwordWithoutACodeUsesUpNothing() {
+        OTPCredentialProvider provider = keycloakOtpProvider(false);
+        when(radiusUserInfo.getActivePassword()).thenReturn("one-time-session-password");
+        assertTrue(otpPasswordFactory.consumeUsedOtp(session));
+        when(radiusUserInfo.getActivePassword()).thenReturn(null);
+        assertTrue(otpPasswordFactory.consumeUsedOtp(session));
+        verify(provider, never()).isValid(any(), any(), any());
     }
 }

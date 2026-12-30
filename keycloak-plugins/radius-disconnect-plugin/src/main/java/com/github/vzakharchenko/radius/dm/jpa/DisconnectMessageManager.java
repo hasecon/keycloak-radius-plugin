@@ -8,6 +8,7 @@ import org.keycloak.models.KeycloakSession;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
+import java.time.Instant;
 import java.util.Date;
 import java.util.List;
 import java.util.UUID;
@@ -15,6 +16,9 @@ import java.util.UUID;
 public class DisconnectMessageManager implements DmTableManager {
 
     public static final int MAX_ATTEMPTS = 2;
+    private static final int PURGE_BATCH = 500;
+    private static final List<String> PURGE_ORDER = List.of("DMKeycloakEndModel",
+            "DMClientEndModel", "DisconnectMessageModel");
     public static final String SELECT_DMM_FROM_DISCONNECT_MESSAGE_MODEL_DMM =
             "SELECT dmm FROM DisconnectMessageModel dmm ";
     private final EntityManager em;
@@ -24,24 +28,33 @@ public class DisconnectMessageManager implements DmTableManager {
         em = jpp.getEntityManager();
     }
 
+    /*
+     * MODIFY_DATE is the @Version column of all three entities. Hibernate fills and advances
+     * it; an entity that arrives at persist() with a version already set is taken for a
+     * detached one and refused (Hibernate 6.6 and later).
+     */
     @Override
     public void saveRadiusSession(DisconnectMessageModel disconnectMessageModel) {
         Date now = new Date();
         disconnectMessageModel.setCreatedDate(now);
-        disconnectMessageModel.setModifyDate(now);
         disconnectMessageModel.setId(UUID.randomUUID().toString());
         em.persist(disconnectMessageModel);
     }
 
     @Override
-    public DisconnectMessageModel getDisconnectMessage(String userName, String radiusSessionId) {
+    public DisconnectMessageModel getDisconnectMessage(String realmId, String userName,
+                                                       String radiusSessionId) {
         TypedQuery<DisconnectMessageModel> query = em.
                 createQuery(SELECT_DMM_FROM_DISCONNECT_MESSAGE_MODEL_DMM +
-                                "WHERE dmm.userName = :userName " +
-                                "and dmm.radiusSessionId = :radiusSessionId ",
+                                "WHERE dmm.realmId = :realmId " +
+                                "and dmm.userName = :userName " +
+                                "and dmm.radiusSessionId = :radiusSessionId " +
+                                "order by dmm.createdDate DESC",
                         DisconnectMessageModel.class);
+        query.setParameter("realmId", realmId);
         query.setParameter("userName", userName);
         query.setParameter("radiusSessionId", radiusSessionId);
+        query.setMaxResults(1);
         List<DisconnectMessageModel> list = query.getResultList();
         return list.isEmpty() ? null : list.getFirst();
     }
@@ -59,7 +72,9 @@ public class DisconnectMessageManager implements DmTableManager {
 
     @Override
     public List<DisconnectMessageModel> getAllActiveSessions(String realmId,
-                                                             String calledStationId) {
+                                                             String calledStationId,
+                                                             int first,
+                                                             int max) {
         TypedQuery<DisconnectMessageModel> query = em.
                 createQuery(SELECT_DMM_FROM_DISCONNECT_MESSAGE_MODEL_DMM +
                                 " left join DMKeycloakEndModel kem on (dmm.id=kem.id)" +
@@ -67,10 +82,13 @@ public class DisconnectMessageManager implements DmTableManager {
                                 "WHERE  dmm.realmId= :realmId " +
                                 "and dmm.calledStationId=:calledStationId " +
                                 "and kem.endDate is null" +
-                                " and cem.endDate is null",
+                                " and cem.endDate is null" +
+                                " order by dmm.createdDate, dmm.id",
                         DisconnectMessageModel.class);
         query.setParameter("realmId", realmId);
         query.setParameter("calledStationId", calledStationId);
+        query.setFirstResult(first);
+        query.setMaxResults(max);
         return query.getResultList();
     }
 
@@ -105,7 +123,6 @@ public class DisconnectMessageManager implements DmTableManager {
         Date now = new Date();
         kem.setEndDate(now);
         kem.setId(dmm.getId());
-        kem.setModifyDate(now);
         kem.setEndStatus("ACK");
         kem.setEndMessage("Disconnected");
         em.persist(kem);
@@ -120,7 +137,6 @@ public class DisconnectMessageManager implements DmTableManager {
         Date now = new Date();
         cem.setEndDate(now);
         cem.setId(dmm.getId());
-        cem.setModifyDate(now);
         cem.setEndCause(cause);
         em.persist(cem);
     }
@@ -134,7 +150,6 @@ public class DisconnectMessageManager implements DmTableManager {
         Date now = new Date();
         kem.setEndDate(now);
         kem.setId(dmm.getId());
-        kem.setModifyDate(now);
         kem.setEndStatus("NAK");
         kem.setEndMessage(message);
         em.persist(kem);
@@ -155,7 +170,6 @@ public class DisconnectMessageManager implements DmTableManager {
         if (attempts > MAX_ATTEMPTS) {
             Date now = new Date();
             kem.setEndDate(now);
-            kem.setModifyDate(now);
             kem.setEndStatus("MAX_ATTEMPTS");
             kem.setEndMessage(message);
         } else {
@@ -173,6 +187,26 @@ public class DisconnectMessageManager implements DmTableManager {
         }
         increaseEndAttempts(kem, message);
         em.persist(kem);
+    }
+
+    @Override
+    public int purgeEndedSessions(Instant endedBefore) {
+        TypedQuery<String> query = em.createQuery("SELECT dmm.id FROM DisconnectMessageModel dmm"
+                + " WHERE EXISTS (SELECT kem.id FROM DMKeycloakEndModel kem"
+                + " WHERE kem.id = dmm.id AND kem.endDate < :endedBefore)"
+                + " OR EXISTS (SELECT cem.id FROM DMClientEndModel cem"
+                + " WHERE cem.id = dmm.id AND cem.endDate < :endedBefore)", String.class);
+        query.setParameter("endedBefore", Date.from(endedBefore));
+        query.setMaxResults(PURGE_BATCH);
+        List<String> ids = query.getResultList();
+        if (!ids.isEmpty()) {
+            // children first: not every database is asked to cascade
+            for (String entity : PURGE_ORDER) {
+                em.createQuery("DELETE FROM " + entity + " e WHERE e.id IN (:ids)")
+                        .setParameter("ids", ids).executeUpdate();
+            }
+        }
+        return ids.size();
     }
 
 }

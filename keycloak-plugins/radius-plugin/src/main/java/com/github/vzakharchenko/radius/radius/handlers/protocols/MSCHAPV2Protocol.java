@@ -103,7 +103,7 @@ public class MSCHAPV2Protocol extends AbstractAuthProtocol {
     }
 
     @Override
-    public void answer(RadiusPacket answer, IRadiusUserInfoGetter radiusUserInfoGetter) {
+    protected void answer(RadiusPacket answer, IRadiusUserInfoGetter radiusUserInfoGetter) {
         if (answer.getType() == ACCESS_ACCEPT) {
             try {
                 addMSCHAPV2Response(answer, radiusUserInfoGetter);
@@ -151,8 +151,12 @@ public class MSCHAPV2Protocol extends AbstractAuthProtocol {
 
         byte[] mppeSendKeyEncoded = MSCHAPHelper.generateEncryptedMPPEPassword(mppeSendKey,
                 1024, secret.getBytes(UTF_8), accessRequest.getAuthenticator());
-        byte[] mppeRecvKeyEncoded = MSCHAPHelper.generateEncryptedMPPEPassword(mppeRecvKey,
-                1024, secret.getBytes(UTF_8), accessRequest.getAuthenticator());
+        byte[] mppeRecvKeyEncoded;
+        do { // RFC 2548: the two salts in one packet must differ
+            mppeRecvKeyEncoded = MSCHAPHelper.generateEncryptedMPPEPassword(mppeRecvKey,
+                    1024, secret.getBytes(UTF_8), accessRequest.getAuthenticator());
+        } while (mppeRecvKeyEncoded[0] == mppeSendKeyEncoded[0]
+                && mppeRecvKeyEncoded[1] == mppeSendKeyEncoded[1]);
         msVendor.addSubAttribute("MS-MPPE-Send-Key", Hex
                 .encodeHexString(mppeSendKeyEncoded));
         msVendor.addSubAttribute("MS-MPPE-Recv-Key", Hex

@@ -1,0 +1,24 @@
+{
+  "authPort": 1812,
+  "accountPort": 1813,
+  "useUdpRadius": true,
+  "clients": [
+    {
+      "name": "example-switch",
+      "addresses": [
+        "192.0.2.10"
+      ],
+      "sharedSecret": "CHANGE-ME: put the output of 'openssl rand -base64 24' here",
+      "realms": [
+        "my-realm"
+      ]
+    }
+  ],
+  "radsec": {
+    "useRadSec": false
+  },
+  "coa": {
+    "port": 3799,
+    "useCoA": false
+  }
+}

@@ -1,0 +1,3 @@
+# Users the upstream server knows. Anybody else gets Access-Reject from it.
+carol	Cleartext-Password := "carol-Password-1"
+	Reply-Message := "from upstream"

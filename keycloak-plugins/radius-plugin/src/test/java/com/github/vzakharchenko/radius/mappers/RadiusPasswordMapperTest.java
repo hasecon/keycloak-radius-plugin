@@ -28,12 +28,21 @@ public class RadiusPasswordMapperTest extends AbstractRadiusTest {
 
     @Test
     public void testMethods() {
-        assertEquals(passwordMapper.getConfigProperties().size(), 5);
+        assertEquals(passwordMapper.getConfigProperties().size(), 3);
         assertEquals(passwordMapper.getDisplayCategory(), TOKEN_MAPPER_CATEGORY);
         assertEquals(passwordMapper.getProtocol(), OIDCLoginProtocol.LOGIN_PROTOCOL);
         assertEquals(passwordMapper.getDisplayType(), "Radius Session Password Mapper");
-        assertEquals(passwordMapper.getHelpText(), "Send Session Password in token");
+        assertTrue(passwordMapper.getHelpText().contains("never in the access token"));
         assertEquals(passwordMapper.getId(), RadiusPasswordMapper.OIDC_RADIUS_PASSWORD_ID);
+    }
+
+    /** H9: Keycloak only asks mappers of this type to add claims to an access token. */
+    @Test
+    public void sessionPasswordNeverGoesIntoAnAccessToken() {
+        assertFalse(passwordMapper
+                instanceof org.keycloak.protocol.oidc.mappers.OIDCAccessTokenMapper);
+        assertTrue(passwordMapper.getConfigProperties().stream()
+                .noneMatch(p -> "access.token.claim".equals(p.getName())));
     }
 
     @BeforeMethod

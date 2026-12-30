@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 set -e
 
-kc_ver='26.5.4'
-kc_dir="target/keycloak/keycloak-$kc_ver"
+. ./kc-version.sh
 
 cd ../keycloak
 

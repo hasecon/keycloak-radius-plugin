@@ -1,0 +1,17 @@
+# FreeRADIUS in the role of a NAS: it accepts Disconnect- and CoA-Requests from Keycloak on
+# port 3799 and acknowledges them. It checks the Request Authenticator and, when present,
+# the Message-Authenticator against the secret of the client "keycloak".
+listen {
+	type = coa
+	ipaddr = *
+	port = 3799
+	virtual_server = coa
+}
+
+server coa {
+	recv-coa {
+		ok
+	}
+	send-coa {
+	}
+}

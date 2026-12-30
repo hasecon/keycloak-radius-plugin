@@ -72,6 +72,11 @@
         <Class name="com.github.vzakharchenko.radius.radius.handlers.protocols.CHAPProtocol"/>
     </Match>
     <Match>
+        <!-- MD5 and HMAC-MD5 are what RFC 2865 and RFC 2869 prescribe for the authenticators -->
+        <Bug pattern="WEAK_MESSAGE_DIGEST_MD5"/>
+        <Class name="com.github.vzakharchenko.radius.radius.wire.RadiusDigests"/>
+    </Match>
+    <Match>
         <Bug pattern="ITC_INHERITANCE_TYPE_CHECKING"/>
         <Class name="com.github.vzakharchenko.radius.password.RadiusCredentialProvider"/>
     </Match>

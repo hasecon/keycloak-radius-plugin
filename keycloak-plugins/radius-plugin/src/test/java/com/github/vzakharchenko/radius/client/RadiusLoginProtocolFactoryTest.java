@@ -24,7 +24,7 @@ public class RadiusLoginProtocolFactoryTest extends AbstractRadiusTest {
         radiusLoginProtocolFactory.setupClientDefaults(
                 new ClientRepresentation(), clientModel);
         radiusLoginProtocolFactory.createDefaultClientScopes(
-                null, false);
+                session, realmModel, false);
         radiusLoginProtocolFactory.close();
         radiusLoginProtocolFactory.init(null);
 

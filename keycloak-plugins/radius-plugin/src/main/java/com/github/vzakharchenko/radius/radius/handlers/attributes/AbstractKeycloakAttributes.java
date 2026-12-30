@@ -8,7 +8,6 @@ import com.github.vzakharchenko.radius.radius.holder.IRadiusUserInfoGetter;
 import org.jboss.logging.Logger;
 import org.keycloak.models.KeycloakSession;
 import org.tinyradius.attribute.AttributeType;
-import org.tinyradius.attribute.RadiusAttribute;
 import org.tinyradius.dictionary.Dictionary;
 import org.tinyradius.packet.AccessRequest;
 import org.tinyradius.packet.RadiusPacket;
@@ -19,108 +18,69 @@ import java.util.*;
 public abstract class AbstractKeycloakAttributes<T> implements KeycloakAttributes {
 
     private static final Logger LOGGER = Logger.getLogger(AbstractKeycloakAttributes.class);
-    public static final String REJECT_CONDITIONS = "REJECT_";
-    public static final String CONDITION = "COND_";
-    public static final String ACCEPT_CONDITION = "ACCEPT_";
-    public static final String REJECT_RADIUS = "REJECT_RADIUS";
+    public static final String REJECT_CONDITIONS = AttributeRuleEvaluator.REJECT_PREFIX;
+    public static final String CONDITION = AttributeRuleEvaluator.CONDITION_PREFIX;
+    public static final String ACCEPT_CONDITION = AttributeRuleEvaluator.ACCEPT_PREFIX;
+    public static final String REJECT_RADIUS = AttributeRuleEvaluator.REJECT_RADIUS;
     protected final KeycloakSession session;
     protected final IRadiusUserInfoGetter radiusUserInfoGetter;
     protected final AccessRequest accessRequest;
 
     private final List<RadiusAttributeHolder<T>> attributeHolders = new ArrayList<>();
+    private final AttributeRuleEvaluator ruleEvaluator;
 
     public AbstractKeycloakAttributes(KeycloakSession session,
                                       AccessRequest accessRequest) {
         this.session = session;
         this.accessRequest = accessRequest;
         this.radiusUserInfoGetter = KeycloakSessionUtils.getRadiusUserInfo(session);
+        this.ruleEvaluator = new AttributeRuleEvaluator(accessRequest);
     }
 
 
-    private boolean clearServiceAttributes(Set<String> serviceStrings,
-                                           Collection<IRadiusServiceProvider> providers) {
-        if (serviceStrings != null) {
-            for (String serviceString : serviceStrings) {
-                String[] services = serviceString.split(",");
-                for (String service : services) {
-                    IRadiusServiceProvider provider = providers.stream().filter(
-                            iRadiusServiceProvider ->
-                                    service.equalsIgnoreCase(
-                                            iRadiusServiceProvider.serviceName()))
-                            .findFirst().orElse(null);
-                    if (provider != null) {
-                        return !provider.checkService(accessRequest);
-                    }
-                }
-            }
-        }
-        return false;
+    /**
+     * A role, group or user may list the services it is meant for. The attributes are only
+     * applied when the request belongs to one of the listed services; a name that no service
+     * provider knows never matches.
+     */
+    private boolean serviceNotAllowed(Set<String> serviceStrings,
+                                      Collection<IRadiusServiceProvider> providers) {
+        List<String> services = serviceStrings == null ? List.of() : serviceStrings.stream()
+                .flatMap(serviceString -> Arrays.stream(serviceString.split(",")))
+                .map(String::trim).filter(service -> !service.isEmpty()).toList();
+        return !services.isEmpty() && services.stream()
+                .noneMatch(service -> isRequestedService(service, providers));
     }
 
-    protected void rejectAttribute(Map<String, Set<String>> attributes) {
-        if (attributes.get(REJECT_RADIUS) != null) {
-            radiusUserInfoGetter.getBuilder().forceReject();
-        }
-    }
-
-    protected Map<String, Set<String>> filter(Map<String, Set<String>> attributes) {
-        if (conditionalAttributes(attributes)) {
-            rejectAttribute(attributes);
-            return filterServiceAttributes(attributes);
-        }
-        return new HashMap<>();
-    }
-
-    @SuppressWarnings("PMD.SimplifyBooleanReturns") // improves readability
-    private boolean isValidConditional0(String radiusAttributeName, Collection<String> values) {
-        RadiusAttribute attribute = accessRequest.getAttribute(radiusAttributeName);
-        if (attribute == null) {
+    private boolean isRequestedService(String service,
+                                       Collection<IRadiusServiceProvider> providers) {
+        IRadiusServiceProvider provider = providers.stream().filter(
+                serviceProvider -> service.equalsIgnoreCase(serviceProvider.serviceName()))
+                .findFirst().orElse(null);
+        if (provider == null) {
+            LOGGER.warnf("Unknown RADIUS service '%s' in a service restriction;"
+                    + " it does not match any request", service);
             return false;
         }
-        return values.stream().anyMatch(s -> Arrays
-                .stream(s.split(",")).anyMatch(s1 ->
-                        Objects.equals(s1, attribute.getValueString())));
+        return provider.checkService(accessRequest);
     }
 
-    private boolean isValidConditional(String radiusAttributeName,
-                                       Collection<String> values,
-                                       boolean defaultResult) {
-        if (testAttribute(radiusAttributeName, accessRequest.getDictionary())) {
-            return isValidConditional0(radiusAttributeName, values);
-        }
-        return defaultResult;
-    }
-
-    protected boolean conditionalAttributes(
-            String prefix,
-            String attributeName,
-            Set<String> values, boolean defaultResult) {
-        if (attributeName.toUpperCase(Locale.US).startsWith(prefix)) {
-            String radiusAttributeName = attributeName
-                    .replaceFirst("(?i)" + prefix, "");
-            return isValidConditional(radiusAttributeName, values, defaultResult);
-        }
-        return defaultResult;
-    }
-
-    protected boolean conditionalAttributes(Map<String, Set<String>> attributes) {
-        for (Map.Entry<String, Set<String>> entry : attributes.entrySet()) {
-            String attributeName = entry.getKey();
-            Set<String> values = entry.getValue();
-            boolean r = !conditionalAttributes(REJECT_CONDITIONS,
-                    attributeName, values, false) &&
-                    conditionalAttributes(ACCEPT_CONDITION,
-                            attributeName, values, true);
-            if (!r) {
+    /**
+     * Applies the REJECT_, ACCEPT_ and COND_ rules and the service restriction of one role,
+     * group, user or resource.
+     *
+     * @return the attributes to add to the answer; empty if they must not be applied
+     */
+    protected Map<String, Set<String>> filter(Map<String, Set<String>> attributes) {
+        switch (ruleEvaluator.evaluate(attributes)) {
+            case REJECT:
                 radiusUserInfoGetter.getBuilder().forceReject();
-                return false;
-            }
-            if (!conditionalAttributes(CONDITION, attributeName, values, true)) {
-                return false;
-            }
-
+                return new HashMap<>();
+            case SKIP:
+                return new HashMap<>();
+            default:
+                return filterServiceAttributes(attributes);
         }
-        return true;
     }
 
     protected Map<String, Set<String>> filterServiceAttributes(Map<String,
@@ -132,7 +92,7 @@ public abstract class AbstractKeycloakAttributes<T> implements KeycloakAttribute
             List<IRadiusServiceProvider> providers = entry.getValue();
             Set<String> serviceStrings = attributes.get(attributeName);
 
-            if (clearServiceAttributes(serviceStrings, providers)) {
+            if (serviceNotAllowed(serviceStrings, providers)) {
                 return new HashMap<>();
             }
         }

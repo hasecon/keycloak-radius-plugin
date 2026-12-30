@@ -1,15 +1,18 @@
 package com.github.vzakharchenko.radius.radius.handlers.session;
 
+import com.github.vzakharchenko.radius.event.log.LogText;
+import com.github.vzakharchenko.radius.password.PasswordExpiry;
 import com.github.vzakharchenko.radius.RadiusHelper;
 import com.github.vzakharchenko.radius.event.log.EventLoggerUtils;
 import com.github.vzakharchenko.radius.mappers.RadiusSessionPasswordManager;
 import com.github.vzakharchenko.radius.radius.RadiusLibraryUtils;
 import com.github.vzakharchenko.radius.radius.handlers.clientconnection.RadiusClientConnection;
 import com.github.vzakharchenko.radius.radius.handlers.protocols.AuthProtocol;
-import com.github.vzakharchenko.radius.radius.holder.IRadiusUserInfo;
 import com.github.vzakharchenko.radius.radius.holder.IRadiusUserInfoBuilder;
 import com.github.vzakharchenko.radius.radius.holder.IRadiusUserInfoGetter;
 import com.github.vzakharchenko.radius.radius.holder.RadiusUserInfoBuilder;
+import org.jboss.logging.Logger;
+import org.keycloak.events.Errors;
 import org.keycloak.events.EventBuilder;
 import org.keycloak.events.EventType;
 import org.keycloak.models.ClientModel;
@@ -22,10 +25,10 @@ import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.List;
 
-import static org.tinyradius.packet.PacketType.ACCESS_ACCEPT;
-import static org.tinyradius.packet.PacketType.ACCESS_REJECT;
 
 public class AuthRequestInitialization implements IAuthRequestInitialization {
+    private static final Logger LOGGER = Logger.getLogger(AuthRequestInitialization.class);
+
     private final SecretProvider secretProvider;
 
     public AuthRequestInitialization(SecretProvider secretProvider) {
@@ -60,13 +63,24 @@ public class AuthRequestInitialization implements IAuthRequestInitialization {
         radiusUserInfoBuilder.realmModel(realmModel);
         List<PasswordData> passwords = new ArrayList<>(
                 getSessionPasswords(keycloakSession, realmModel, userModel));
-        String currentPassword = RadiusHelper.getCurrentPassword(userModel
-        );
+        String currentPassword = RadiusHelper.getCurrentPassword(realmModel, userModel);
         if (currentPassword != null && !currentPassword.isEmpty()) {
             passwords.add(PasswordData.create(currentPassword));
         }
         return radiusUserInfoBuilder.addPasswords(passwords).userModel(userModel)
                 .clientModel(client);
+    }
+
+    private static String refusalReason(KeycloakSession session, RealmModel realm,
+                                        UserModel user) {
+        String refusal = RadiusLibraryUtils.loginRefusalReason(user);
+        if (refusal == null && PasswordExpiry.keycloakPasswordExpired(realm, user)) {
+            refusal = "password has expired";
+        }
+        if (refusal == null) {
+            refusal = LoginAttempts.lockoutReason(session, realm, user);
+        }
+        return refusal == null ? LoginAttempts.secondFactorGap(user) : refusal;
     }
 
     //CHECKSTYLE:OFF
@@ -80,7 +94,8 @@ public class AuthRequestInitialization implements IAuthRequestInitialization {
         EventBuilder event = EventLoggerUtils
                 .createEvent(threadSession, realm, client, clientConnection);
         UserModel user = RadiusLibraryUtils.getUserModel(threadSession, username, realm);
-        if (user != null && user.isEnabled()) {
+        String refusal = refusalReason(threadSession, realm, user);
+        if (refusal == null) {
             IRadiusUserInfoGetter radiusUserInfoGetter = create(
                     threadSession, user, realm, client
             ).radiusSecret(secretProvider.getSharedSecret(clientConnection.getInetSocketAddress()))
@@ -94,8 +109,9 @@ public class AuthRequestInitialization implements IAuthRequestInitialization {
             return true;
         } else {
             event.event(EventType.LOGIN_ERROR).detail(
-                            EventLoggerUtils.RADIUS_MESSAGE, "USER DOES NOT EXIST")
-                    .error("Login to RADIUS " + username + ", user disabled or does not exist");
+                            EventLoggerUtils.RADIUS_MESSAGE, refusal)
+                    .error("Login to RADIUS " + LogText.safe(username) + " refused: "
+                            + refusal);
         }
         return false;
     }
@@ -108,7 +124,9 @@ public class AuthRequestInitialization implements IAuthRequestInitialization {
                         KeycloakSession threadSession) {
         boolean successInit = false;
         RealmModel realm = protocol.getRealm();
-        if (realm != null) {
+        if (realm != null && !realm.isEnabled()) {
+            LOGGER.warnf("RADIUS login refused: realm %s is disabled", realm.getName());
+        } else if (realm != null) {
             // set realm as early as possible to provide realm information for further processing
             threadSession.getContext().setRealm(realm);
             RadiusClientConnection clientConnection = new RadiusClientConnection(
@@ -125,28 +143,42 @@ public class AuthRequestInitialization implements IAuthRequestInitialization {
 
 
     @Override
-    public void afterAuth(int action,
-                          KeycloakSession threadSession) {
+    public void afterAuth(AuthOutcome outcome,
+                          KeycloakSession threadSession,
+                          AuthSubject subject) {
+        RealmModel realm = subject == null ? null
+                : threadSession.realms().getRealm(subject.realmId());
+        if (realm == null) {
+            return;
+        }
+        // Keycloak needs the realm on the session before it loads a user
+        threadSession.getContext().setRealm(realm);
+        UserModel user = threadSession.users().getUserById(realm, subject.userId());
+        if (user == null) {
+            return;
+        }
+        EventBuilder event = EventLoggerUtils.createEvent(threadSession, realm,
+                realm.getClientById(subject.clientId()), subject.connection()).user(user);
+        report(event, outcome, user.getUsername());
+        if (outcome != AuthOutcome.REFUSED) {
+            LoginAttempts.record(threadSession, user, subject,
+                    outcome == AuthOutcome.ACCEPTED);
+        }
+    }
 
-        IRadiusUserInfoGetter radiusUserInfoGetter = KeycloakSessionUtils
-                .getRadiusUserInfo(threadSession);
-        if (radiusUserInfoGetter != null) {
-            IRadiusUserInfo radiusInfo = radiusUserInfoGetter.getRadiusUserInfo();
-            RealmModel realm = radiusInfo.getRealmModel();
-            EventBuilder event = EventLoggerUtils
-                    .createEvent(threadSession, realm,
-                            radiusInfo.getClientModel(), radiusInfo.getClientConnection());
-            UserModel user = radiusInfo.getUserModel();
-            if (action == ACCESS_ACCEPT) {
-                event.user(user);
-                event.event(EventType.LOGIN).detail("RADIUS", "success Login to RADIUS" +
-                        " for user " + user.getUsername()).success();
-            } else if (action == ACCESS_REJECT) {
-                event.user(user);
-                event.event(EventType.LOGIN_ERROR).detail("RADIUS", "Login to RADIUS" +
-                        " fail for user " + user.getUsername()
-                        + ", please check password and try again").error("RADIUS ERROR");
-            }
+    private static void report(EventBuilder event, AuthOutcome outcome, String userName) {
+        if (outcome == AuthOutcome.ACCEPTED) {
+            event.event(EventType.LOGIN).detail(EventLoggerUtils.RADIUS_MESSAGE,
+                    "Access-Accept for " + userName).success();
+        } else if (outcome == AuthOutcome.WRONG_CREDENTIALS) {
+            event.event(EventType.LOGIN_ERROR).detail(EventLoggerUtils.RADIUS_MESSAGE,
+                            "Access-Reject for " + userName + ": wrong password or OTP code")
+                    .error(Errors.INVALID_USER_CREDENTIALS);
+        } else {
+            event.event(EventType.LOGIN_ERROR).detail(EventLoggerUtils.RADIUS_MESSAGE,
+                            "Access-Reject for " + userName + ": refused by an attribute rule "
+                                    + "or by the upstream RADIUS server")
+                    .error(Errors.ACCESS_DENIED);
         }
     }
 }

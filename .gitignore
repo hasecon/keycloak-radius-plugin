@@ -24,7 +24,6 @@ hs_err_pid*
 .DS_STORE
 
 node_modules
-package-lock.json
 yarn.lock
 #keycloak.json
 .env.json
@@ -85,6 +84,8 @@ Thumbs.db
 *.idea
 .env
 radius.config
+# the configuration of the integration tests is test data, not a deployment's secret
+!keycloak-plugins/integration-tests/src/test/resources/radius.config
 keycloak.properties
 keycloak/data/*
 keycloak/data.*/*

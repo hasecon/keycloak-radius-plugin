@@ -2,9 +2,13 @@ package com.github.vzakharchenko.radius.radius.handlers;
 
 import com.github.vzakharchenko.radius.providers.IRadiusAuthHandlerProvider;
 import com.github.vzakharchenko.radius.providers.IRadiusAuthHandlerProviderFactory;
+import com.github.vzakharchenko.radius.providers.IUpstreamCall;
 import com.github.vzakharchenko.radius.radius.handlers.protocols.AuthProtocol;
 import com.github.vzakharchenko.radius.radius.handlers.protocols.RadiusAuthProtocolFactory;
+import com.github.vzakharchenko.radius.radius.handlers.session.AcceptProof;
+import com.github.vzakharchenko.radius.radius.handlers.session.AuthOutcome;
 import com.github.vzakharchenko.radius.radius.handlers.session.AuthRequestInitialization;
+import com.github.vzakharchenko.radius.radius.handlers.session.AuthSubject;
 import com.github.vzakharchenko.radius.radius.handlers.session.IAuthRequestInitialization;
 import com.github.vzakharchenko.radius.radius.handlers.session.KeycloakSessionUtils;
 import com.github.vzakharchenko.radius.radius.handlers.session.PasswordData;
@@ -56,39 +60,42 @@ public class AuthHandler extends AbstractHandler<IRadiusAuthHandlerProvider>
         return authProtocol.verifyPassword();
     }
 
-    private boolean verifyPassword(AuthProtocol authProtocol,
-                                   KeycloakSession session) {
-        IRadiusUserInfoGetter radiusUserInfoGetter = KeycloakSessionUtils
-                .getRadiusUserInfo(session);
-        boolean b = verifyPassword0(radiusUserInfoGetter, authProtocol);
-        return b && !radiusUserInfoGetter.getRadiusUserInfo().isForceReject();
+    /** The local answer, and whether the password and OTP code were right. */
+    private record Decision(RadiusPacket answer, boolean credentialsValid) {
     }
 
-    private RadiusPacket handleAnswer(AccessRequest request,
-                                      AuthProtocol authProtocol,
-                                      KeycloakSession threadSession,
-                                      InetSocketAddress remoteAddress) {
-        boolean init = authRequestInitialization.init(remoteAddress, request.getUserName(),
-                authProtocol,
-                threadSession);
-        RadiusPacket answer;
-        if (init) {
-            int type = verifyPassword(authProtocol, threadSession) ? ACCESS_ACCEPT :
-                    ACCESS_REJECT;
-            authRequestInitialization.afterAuth(type,
-                    threadSession);
-            answer = RadiusPackets.create(request.getDictionary(),
-                    type, request.getIdentifier());
-            if (type != ACCESS_REJECT) {
-                answer = authProtocol.prepareAnswer(answer);
-            }
-        } else {
-            answer = RadiusPackets.create(request.getDictionary(),
-                    ACCESS_REJECT, request.getIdentifier());
+    /** What the first transaction leaves behind for the steps after it. */
+    protected record Pending(RadiusPacket answer, IUpstreamCall upstream, AuthSubject subject) {
+    }
+
+    private static RadiusPacket reject(RadiusPacket request) {
+        return RadiusPackets.create(request.getDictionary(), ACCESS_REJECT,
+                request.getIdentifier());
+    }
+
+    private Decision handleAnswer(AccessRequest request,
+                                  AuthProtocol authProtocol,
+                                  KeycloakSession threadSession,
+                                  InetSocketAddress remoteAddress) {
+        if (!authRequestInitialization.init(remoteAddress, request.getUserName(),
+                authProtocol, threadSession)) {
+            return new Decision(reject(request), false);
         }
-        return answer;
+        IRadiusUserInfoGetter userInfo = KeycloakSessionUtils.getRadiusUserInfo(threadSession);
+        boolean credentialsValid = verifyPassword0(userInfo, authProtocol)
+                && authProtocol.consumeOtp();
+        RadiusPacket answer = reject(request);
+        if (credentialsValid && !userInfo.getRadiusUserInfo().isForceReject()) {
+            // the attribute rules are read here and may still turn the answer into a reject
+            answer = authProtocol.prepareAnswer(RadiusPackets.create(request.getDictionary(),
+                    ACCESS_ACCEPT, request.getIdentifier()));
+            if (answer.getType() == ACCESS_ACCEPT) {
+                AcceptProof.addTo(answer, threadSession, userInfo.getRadiusUserInfo()
+                        .getRealmModel(), userInfo.getRadiusUserInfo().getUserModel());
+            }
+        }
+        return new Decision(answer, credentialsValid);
     }
-
 
     @Override
     protected Class<? extends RadiusPacket> acceptedPacketType() {
@@ -96,39 +103,68 @@ public class AuthHandler extends AbstractHandler<IRadiusAuthHandlerProvider>
     }
 
 
-    protected void channelRead0(ChannelHandlerContext ctx, RequestCtx msg,
-                                KeycloakSession threadSession) {
-        RadiusPacket answer;
-        final AccessRequest request = (AccessRequest) msg.getRequest();
-        try {
-            AuthProtocol authProtocol = RadiusAuthProtocolFactory
-                    .getInstance().create(request, threadSession);
-            InetSocketAddress address = msg.getEndpoint().getAddress();
-            boolean isProtocolValid = authProtocol.isValid(address);
-            answer = isProtocolValid ? handleAnswer(request,
-                    authProtocol, threadSession, address) : RadiusPackets
-                    .create(request.getDictionary(), ACCESS_REJECT,
-                            request.getIdentifier());
-        } catch (RuntimeException e) {
-            LOGGER.error("failed with message", e);
-            answer = RadiusPackets.create(request.getDictionary(),
-                    ACCESS_REJECT, request.getIdentifier());
+    private Decision localDecision(ChannelHandlerContext ctx, AccessRequest request,
+                                   KeycloakSession threadSession, InetSocketAddress address) {
+        NasClientResolver.attach(ctx, address, threadSession);
+        AuthProtocol authProtocol = RadiusAuthProtocolFactory
+                .getInstance().create(request, threadSession);
+        boolean valid = NasClientResolver.allows(ctx, address, authProtocol.getType())
+                && authProtocol.isValid(address);
+        return valid ? handleAnswer(request, authProtocol, threadSession, address)
+                : new Decision(reject(request), false);
+    }
+
+    private static AuthOutcome outcome(boolean credentialsValid, RadiusPacket answer) {
+        if (!credentialsValid) {
+            return AuthOutcome.WRONG_CREDENTIALS;
         }
-        radiusResponse(threadSession, ctx, msg, answer);
+        return answer.getType() == ACCESS_REJECT ? AuthOutcome.REFUSED : AuthOutcome.ACCEPTED;
+    }
+
+    /**
+     * The first transaction: the local checks. If no upstream server has to be asked, the
+     * outcome is final and is recorded here as well.
+     */
+    protected Pending decide(ChannelHandlerContext ctx, RequestCtx msg,
+                             KeycloakSession threadSession) {
+        AccessRequest request = (AccessRequest) msg.getRequest();
+        InetSocketAddress address = msg.getEndpoint().getAddress();
+        Decision decision = localDecision(ctx, request, threadSession, address);
+        IUpstreamCall upstream = prepareProxy(threadSession, msg, decision.answer());
+        AuthSubject subject = AuthSubject.from(threadSession);
+        if (upstream == null) {
+            authRequestInitialization.afterAuth(outcome(decision.credentialsValid(),
+                    decision.answer()), threadSession, subject);
+        }
+        return new Pending(decision.answer(), upstream, subject);
+    }
+
+    /**
+     * Asks the upstream server without holding a transaction, then records the final outcome
+     * in a transaction of its own.
+     */
+    private RadiusPacket afterUpstream(RequestCtx msg, Pending pending) {
+        RadiusPacket answer = callUpstream(pending.upstream(), msg, pending.answer());
+        KeycloakModelUtils.runJobInTransaction(sessionFactory, session ->
+                authRequestInitialization.afterAuth(outcome(true, answer), session,
+                        pending.subject()));
+        return answer;
     }
 
     @Override
     protected void channelReadRadius(ChannelHandlerContext ctx, RequestCtx msg) {
+        RadiusPacket answer;
         try {
-            KeycloakModelUtils.runJobInTransaction(sessionFactory,
-                    threadSession -> {
-                        channelRead0(ctx, msg, threadSession);
-                    });
+            Pending pending = KeycloakModelUtils.runJobInTransactionWithResult(sessionFactory,
+                    threadSession -> decide(ctx, msg, threadSession));
+            answer = pending.upstream() == null ? pending.answer()
+                    : afterUpstream(msg, pending);
         } catch (RuntimeException e) {
-            LOGGER.error("failed request", e);
-            radiusResponse(ctx, msg, RadiusPackets.create(msg.getRequest().getDictionary(),
-                    ACCESS_REJECT, msg.getRequest().getIdentifier()));
+            // nothing was committed: the only safe answer is a reject
+            LOGGER.error("RADIUS login failed", e);
+            answer = reject(msg.getRequest());
         }
+        send(ctx, msg, answer);
     }
 
     @Override

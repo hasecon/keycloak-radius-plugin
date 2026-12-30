@@ -1,6 +1,5 @@
 package com.github.vzakharchenko.radius.proxy.endpoints;
 
-import com.github.vzakharchenko.radius.proxy.models.ProxyModel;
 import com.github.vzakharchenko.radius.proxy.providers.IRadiusProxyEndpointProvider;
 import com.github.vzakharchenko.radius.proxy.providers.IRadiusProxyEndpointProviderFactory;
 import com.github.vzakharchenko.radius.radius.handlers.session.KeycloakSessionUtils;
@@ -9,97 +8,61 @@ import org.keycloak.Config;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.KeycloakSessionFactory;
 import org.keycloak.models.UserModel;
-import org.tinyradius.packet.RadiusPacket;
-import org.tinyradius.util.RadiusEndpoint;
 
-import java.net.InetSocketAddress;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
 
+/**
+ * Reads from a role or group which upstream RADIUS server the requests of a user go to. The
+ * attribute names the server; its address and shared secret are in radius.config.
+ */
 public abstract class AbstractProxyEndpointProvider<T>
         implements IRadiusProxyEndpointProvider, IRadiusProxyEndpointProviderFactory {
 
-    protected abstract void walker(T t, Map<String, Set<String>> attributes);
+    /** The role or group attribute that names an entry of "upstreams" in radius.config. */
+    public static final String UPSTREAM_ATTRIBUTE = "RadiusProxyUpstream";
 
-    protected Map<String, String> getAttributes(T t) {
-        Map<String, Set<String>> attributes = new HashMap<>();
-        walker(t, attributes);
-        return attributes.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey,
-                entry -> entry.getValue().isEmpty() ? "" : entry.getValue().iterator().next()));
-    }
+    /** Attributes of releases before 2.0, which held the address and the secret themselves. */
+    private static final List<String> LEGACY_ATTRIBUTES = List.of(
+            "AccessRequestAddress", "AccessRequestSecret",
+            "AccountingRequestAddress", "AccountingRequestSecret");
+
+    protected abstract void walker(T t, Map<String, Set<String>> attributes);
 
     protected abstract Collection<T> getTypes(UserModel userModel);
 
-    protected ProxyModel getProxyModel(T t,
-                                       Class<? extends RadiusPacket> packetType) {
-        String address = getAddress(t, packetType);
-        int port = getPort(t, packetType);
-        String secret = getSecret(t, packetType);
-        return new ProxyModel(address, port, secret);
-    }
-
-    protected ProxyModel getProxyModel(Collection<T> types,
-                                       Class<? extends RadiusPacket> packetType) {
-        for (T t : types) {
-            ProxyModel proxyModel = getProxyModel(t, packetType);
-            if (proxyModel.isValid()) {
-                return proxyModel;
-            }
+    private String upstreamName(T t) {
+        Map<String, Set<String>> attributes = new HashMap<>();
+        walker(t, attributes);
+        Set<String> names = attributes.get(UPSTREAM_ATTRIBUTE);
+        if (names != null && !names.isEmpty()) {
+            return names.iterator().next().trim();
+        }
+        if (LEGACY_ATTRIBUTES.stream().anyMatch(attributes::containsKey)) {
+            // forwarding silently switched off would let the user in without the upstream check
+            throw new IllegalStateException("a role or group of the user still has the "
+                    + "attributes AccessRequestAddress/AccessRequestSecret. Define the server "
+                    + "under \"upstreams\" in radius.config and set the attribute "
+                    + UPSTREAM_ATTRIBUTE + " to its name.");
         }
         return null;
     }
 
     @Override
-    public RadiusEndpoint getRadiusEndpoint(KeycloakSession session,
-                                            Class<? extends RadiusPacket> packetType) {
+    public String getUpstreamName(KeycloakSession session) {
         IRadiusUserInfo radiusSessionInfo = KeycloakSessionUtils.getRadiusSessionInfo(session);
-        ProxyModel proxyModel = null;
         if (radiusSessionInfo != null) {
-            Collection<T> types = getTypes(radiusSessionInfo.getUserModel());
-            proxyModel = getProxyModel(types, packetType);
+            for (T t : getTypes(radiusSessionInfo.getUserModel())) {
+                String name = upstreamName(t);
+                if (name != null && !name.isEmpty()) {
+                    return name;
+                }
+            }
         }
-        if (proxyModel != null) {
-            return new RadiusEndpoint(new InetSocketAddress(proxyModel.getAddress(),
-                    proxyModel.getPort()), proxyModel.getSecret());
-        } else {
-            return null;
-        }
-    }
-
-
-    protected String getSecret(T t, Class<? extends RadiusPacket> packetType) {
-        return getSecret(t, packetType.getSimpleName() + "Secret");
-    }
-
-    private int getPort(T t, Class<? extends RadiusPacket> packetType) {
-        return getPort(t, packetType.getSimpleName() + "Port");
-    }
-
-    private String getAddress(T t, Class<? extends RadiusPacket> packetType) {
-        return getAddress(t, packetType.getSimpleName() + "Address");
-    }
-
-    protected String getAttribute(T t, String attributeName) {
-        Map<String, String> attributes = getAttributes(t);
-        return attributes.get(attributeName);
-    }
-
-    protected String getSecret(T t, String attributeName) {
-        return getAttribute(t, attributeName);
-    }
-
-
-    protected int getPort(T t, String attributeName) {
-        String s = getAttribute(t, attributeName);
-        return s == null ? 0 : Integer.parseInt(s);
-    }
-
-
-    protected String getAddress(T t, String attributeName) {
-        return getAttribute(t, attributeName);
+        return null;
     }
 
     @Override
@@ -109,17 +72,17 @@ public abstract class AbstractProxyEndpointProvider<T>
 
     @Override
     public void init(Config.Scope config) {
-
+        // nothing to configure
     }
 
     @Override
     public void postInit(KeycloakSessionFactory factory) {
-
+        // nothing to prepare
     }
 
     @Override
     public void close() {
-
+        // nothing to release
     }
 
 }

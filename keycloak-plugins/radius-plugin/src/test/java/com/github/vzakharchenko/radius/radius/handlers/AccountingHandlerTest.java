@@ -1,6 +1,7 @@
 package com.github.vzakharchenko.radius.radius.handlers;
 
 import com.github.vzakharchenko.radius.providers.IRadiusAccountHandlerProvider;
+import com.github.vzakharchenko.radius.providers.IRadiusProxyProvider;
 import com.github.vzakharchenko.radius.test.AbstractRadiusTest;
 import io.netty.channel.ChannelHandlerContext;
 import org.mockito.Mock;
@@ -34,7 +35,7 @@ public class AccountingHandlerTest extends AbstractRadiusTest {
                 0, new byte[16], "test", 1);
         accountingRequest.addAttribute("realm-radius", realmModel.getName());
         accountingHandler.postInit(keycloakSessionFactory);
-        radiusEndpoint = new RadiusEndpoint(InetSocketAddress.createUnresolved("0", 0),
+        radiusEndpoint = new RadiusEndpoint(new InetSocketAddress("127.0.0.1", 0),
                 "testSecret");
         requestCtx = new RequestCtx(accountingRequest, radiusEndpoint);
         reset(channelHandlerContext);
@@ -75,13 +76,42 @@ public class AccountingHandlerTest extends AbstractRadiusTest {
         verify(channelHandlerContext).writeAndFlush(any());
     }
 
+    /** H8: what could not be stored is not acknowledged, so the device sends it again. */
     @Test()
-    public void testChannelRead0_exception2() {
+    public void failedRequestIsNotAcknowledged() {
         accountingHandler.getChannelHandler(session);
         when(session.getTransactionManager()).thenThrow(new RuntimeException("1"));
 
         accountingHandler.channelReadRadius(channelHandlerContext, requestCtx);
+        verify(channelHandlerContext, never()).writeAndFlush(any());
+    }
+
+    /** A record the upstream server did not confirm is not acknowledged to the device. */
+    @Test
+    public void unconfirmedUpstreamIsNotAcknowledged() {
+        IRadiusProxyProvider proxy = getProvider(IRadiusProxyProvider.class);
+        when(proxy.prepare(any(), any())).thenReturn(localAnswer -> null);
+        accountingHandler.channelReadRadius(channelHandlerContext, requestCtx);
+        verify(channelHandlerContext, never()).writeAndFlush(any());
+    }
+
+    @Test
+    public void upstreamIsAskedAfterTheTransaction() {
+        IRadiusProxyProvider proxy = getProvider(IRadiusProxyProvider.class);
+        when(proxy.prepare(any(), any())).thenReturn(localAnswer -> {
+            verify(session).close();
+            return localAnswer;
+        });
+        accountingHandler.channelReadRadius(channelHandlerContext, requestCtx);
         verify(channelHandlerContext).writeAndFlush(any());
+    }
+
+    @Test
+    public void failedCommitIsNotAcknowledged() {
+        doThrow(new IllegalStateException("database is gone"))
+                .when(session).close();
+        accountingHandler.channelReadRadius(channelHandlerContext, requestCtx);
+        verify(channelHandlerContext, never()).writeAndFlush(any());
     }
 
     @Test

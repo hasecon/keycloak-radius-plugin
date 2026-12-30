@@ -1,25 +1,21 @@
 package com.github.vzakharchenko.radius.radius.handlers.protocols.mschapv2;
 
 import org.eclipse.angus.mail.auth.MD4;
-import org.jboss.logging.Logger;
 
 import javax.crypto.Cipher;
 import javax.crypto.SecretKey;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.DESKeySpec;
 import javax.crypto.spec.IvParameterSpec;
+import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.spec.KeySpec;
-import java.util.Arrays;
 
 import static com.github.vzakharchenko.radius.RadiusHelper.getRandomByte;
 import static com.github.vzakharchenko.radius.radius.handlers.protocols.mschapv2.ProtocolMagicUtils.*;
 
 public final class MSCHAPHelper {
-
-    private static final Logger LOGGER = Logger
-            .getLogger(MSCHAPHelper.class);
 
     private static final int AUTH_VECTOR_LENGTH = 16;
     private static final int MAX_STRING_LENGTH = 254;
@@ -137,15 +133,14 @@ public final class MSCHAPHelper {
     }
 
     private static byte[] getPasswd(byte[] input, int inlen) {
-        int saltOffset = 0;
         byte[] passwd = new byte[MAX_STRING_LENGTH + AUTH_VECTOR_LENGTH];
         System.arraycopy(input, 0, passwd, 3, inlen);
         for (int i = 3 + inlen; i < passwd.length - 3 - inlen; i++) {
             passwd[i] = 0;
         }
 
-        passwd[0] = (byte) (0x80 | (((saltOffset++) & 0x0f) << 3) | (
-                getRandomByte() & 0x07));
+        // RFC 2548: top bit set, the other 15 bits random
+        passwd[0] = (byte) (0x80 | getRandomByte());
         passwd[1] = getRandomByte();
         passwd[2] = (byte) inlen; /* length of the password string */
         return passwd;
@@ -279,8 +274,10 @@ public final class MSCHAPHelper {
 
             c.doFinal(clear, 0, clear
                     .length, cypher, cypherOffset);
-        } catch (Exception e) {
-            LOGGER.warn(e.getMessage(), e);
+        } catch (GeneralSecurityException e) {
+            // never go on with the zero-filled response: a client sending zeros would match it
+            throw new IllegalStateException("DES is not available, MS-CHAPv2 cannot be "
+                    + "verified on this JVM", e);
         }
     }
 
@@ -322,7 +319,7 @@ public final class MSCHAPHelper {
 
         byte[] ntResponse = generateNTResponse(challenge, peerChallenge, userName, password);
 
-        return Arrays.equals(ntResponse, sentNtResponse);
+        return MessageDigest.isEqual(ntResponse, sentNtResponse);
     }
 
     public static byte[] hashNtPasswordHash(byte[] passwordHash) {

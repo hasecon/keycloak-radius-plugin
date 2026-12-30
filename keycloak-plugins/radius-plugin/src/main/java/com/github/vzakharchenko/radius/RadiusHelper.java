@@ -1,6 +1,7 @@
 package com.github.vzakharchenko.radius;
 
-import com.github.vzakharchenko.radius.client.RadiusLoginProtocolFactory;
+import com.github.vzakharchenko.radius.password.PasswordExpiry;
+import org.jboss.logging.Logger;
 import com.github.vzakharchenko.radius.configuration.IRadiusConfiguration;
 import com.github.vzakharchenko.radius.configuration.RadiusConfigHelper;
 import com.github.vzakharchenko.radius.models.RadiusServerSettings;
@@ -8,22 +9,26 @@ import com.github.vzakharchenko.radius.password.RadiusCredentialModel;
 import com.github.vzakharchenko.radius.password.UpdateRadiusPassword;
 import com.github.vzakharchenko.radius.providers.IRadiusDictionaryProvider;
 import com.github.vzakharchenko.radius.providers.IRadiusServiceProvider;
-import org.apache.commons.lang3.StringUtils;
 import org.keycloak.credential.CredentialModel;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
-import org.tinyradius.attribute.RadiusAttribute;
 import org.tinyradius.packet.RadiusPacket;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 public final class RadiusHelper {
 
-    public static final int MAX_PASSWORD_SIZE = 14;
+    private static final Logger LOGGER = Logger.getLogger(RadiusHelper.class);
+
+    /** Long enough to be out of reach of guessing, short enough to type in a login form. */
+    public static final int MAX_PASSWORD_SIZE = 24;
     private static final char[] PSEUDO = {
             '1', '2', '3', '4', '5', '6', '7',
             '8', '9', 'a', 'b', 'c', 'd', 'e',
@@ -35,10 +40,16 @@ public final class RadiusHelper {
             'Q', 'R', 'S', 'T', 'U', 'V', 'W',
             'X', 'Y', 'Z'};
     public static final int DEFAULT_REALM = 1;
+    // SecureRandom is thread-safe; one instance instead of a new one for every random byte
+    private static final SecureRandom RANDOM = getSecureRandom("NativePRNGNonBlocking");
 
-    private static List<String> realmAttributes = new ArrayList<>();
+    // filled once from the providers and then only read; a new value replaces the old one
+    // as a whole, so request threads never see a collection that is being changed
+    private static final AtomicReference<List<String>> REALM_ATTRIBUTES =
+            new AtomicReference<>(List.of());
 
-    private static Map<String, List<IRadiusServiceProvider>> serviceMap = new HashMap<>();
+    private static final AtomicReference<Map<String, List<IRadiusServiceProvider>>>
+            SERVICE_MAP = new AtomicReference<>(Map.of());
 
     private RadiusHelper() {
     }
@@ -46,18 +57,27 @@ public final class RadiusHelper {
     public static String generatePassword() {
 
         StringBuilder out = new StringBuilder(MAX_PASSWORD_SIZE);
-        byte[] in = new byte[MAX_PASSWORD_SIZE];
-        getSecureRandom().nextBytes(in);
         for (int i = 0; i < MAX_PASSWORD_SIZE; i++) {
-            out.append(PSEUDO[((char) in[i]) % PSEUDO.length]);
+            // nextInt(bound) is uniform; "random byte modulo length" favours some characters
+            out.append(PSEUDO[RANDOM.nextInt(PSEUDO.length)]);
         }
         return out.toString();
 
     }
 
 
+    /**
+     * Compares two secrets without stopping at the first difference, so the time taken does not
+     * tell how much of a guess was right. Null never equals anything, not even null.
+     */
+    public static boolean constantTimeEquals(String expected, String actual) {
+        return expected != null && actual != null && MessageDigest.isEqual(
+                expected.getBytes(StandardCharsets.UTF_8),
+                actual.getBytes(StandardCharsets.UTF_8));
+    }
+
     public static SecureRandom getSecureRandom() {
-        return getSecureRandom("NativePRNGNonBlocking");
+        return RANDOM;
     }
 
     public static SecureRandom getSecureRandom(String alg) {
@@ -69,30 +89,42 @@ public final class RadiusHelper {
     }
 
     public static byte getRandomByte() {
-        SecureRandom secureRandom = getSecureRandom();
         byte[] bytes = new byte[1];
-        secureRandom.nextBytes(bytes);
+        RANDOM.nextBytes(bytes);
         return bytes[0];
     }
 
-    public static String getCurrentPassword(
-            UserModel userModel
-    ) {
+    public static String getCurrentPassword(UserModel userModel) {
+        return getCurrentPassword(null, userModel);
+    }
+
+    /**
+     * @param realm the realm whose password policy limits the age of the RADIUS password, or
+     *              null to leave the age unchecked
+     * @return the RADIUS password of the user, or null if there is none that may be used
+     */
+    public static String getCurrentPassword(RealmModel realm, UserModel userModel) {
         List<CredentialModel> credentials = userModel.credentialManager()
                 .getStoredCredentialsByTypeStream(RadiusCredentialModel.TYPE)
                 .collect(Collectors.toList());
-        if (userModel.getRequiredActionsStream()
-                .noneMatch(rAction -> Objects.equals(rAction,
+        boolean mustChange = userModel.getRequiredActionsStream()
+                .anyMatch(rAction -> Objects.equals(rAction,
                         UpdateRadiusPassword.RADIUS_UPDATE_PASSWORD) ||
                         Objects.equals(rAction,
-                                UserModel.RequiredAction.UPDATE_PASSWORD.name())) &&
-                !credentials.isEmpty()) {
-            CredentialModel credentialModel = credentials.getFirst();
-            RadiusCredentialModel model = RadiusCredentialModel
-                    .createFromCredentialModel(credentialModel);
-            return model.getSecret().getPassword();
+                                UserModel.RequiredAction.UPDATE_PASSWORD.name()));
+        if (mustChange || credentials.isEmpty()
+                || PasswordExpiry.isExpired(realm, credentials.getFirst())) {
+            return null;
         }
-        return null;
+        try {
+            return RadiusCredentialModel.createFromCredentialModel(credentials.getFirst())
+                    .getSecret().getPassword();
+        } catch (IllegalStateException e) {
+            // fail closed: without the password there is nothing to compare with
+            LOGGER.error("the RADIUS password of " + userModel.getUsername()
+                    + " cannot be used: " + e.getMessage());
+            return null;
+        }
     }
 
     public static String getPassword(
@@ -106,23 +138,25 @@ public final class RadiusHelper {
         return currentPassword;
     }
 
-    private static void realmAttributesInit(KeycloakSession session) {
-        Set<IRadiusDictionaryProvider> providers = session
-                .getAllProviders(IRadiusDictionaryProvider.class);
-        for (IRadiusDictionaryProvider provider : providers) {
+    private static List<String> loadRealmAttributes(KeycloakSession session) {
+        List<String> loaded = new ArrayList<>();
+        for (IRadiusDictionaryProvider provider : session
+                .getAllProviders(IRadiusDictionaryProvider.class)) {
             List<String> attributes = provider.getRealmAttributes();
             if (attributes != null) {
-                realmAttributes.addAll(attributes);
+                loaded.addAll(attributes);
             }
         }
+        return List.copyOf(loaded);
     }
 
     private static List<String> getRealmAttributes(KeycloakSession session) {
-        if (realmAttributes.isEmpty()) {
-            realmAttributesInit(session);
+        List<String> attributes = REALM_ATTRIBUTES.get();
+        if (attributes.isEmpty()) {
+            attributes = loadRealmAttributes(session);
+            REALM_ATTRIBUTES.set(attributes);
         }
-
-        return realmAttributes;
+        return attributes;
     }
 
 
@@ -137,88 +171,41 @@ public final class RadiusHelper {
     }
 
 
+    private static Map<String, List<IRadiusServiceProvider>> loadServiceMap(
+            KeycloakSession session) {
+        Map<String, List<IRadiusServiceProvider>> loaded = new HashMap<>();
+        for (IRadiusServiceProvider provider : session
+                .getAllProviders(IRadiusServiceProvider.class)) {
+            loaded.computeIfAbsent(provider.attributeName(), name -> new ArrayList<>())
+                    .add(provider);
+        }
+        loaded.replaceAll((name, providers) -> List.copyOf(providers));
+        return Map.copyOf(loaded);
+    }
+
+    /** @return the service providers by attribute name; the map cannot be changed */
     public static Map<String, List<IRadiusServiceProvider>> getServiceMap(
             KeycloakSession session) {
-        if (serviceMap.isEmpty()) {
-            Set<IRadiusServiceProvider> allProviders = session
-                    .getAllProviders(IRadiusServiceProvider.class);
-            for (IRadiusServiceProvider provider : allProviders) {
-                String attributeName = provider.attributeName();
-                List<IRadiusServiceProvider> serviceProviders = serviceMap
-                        .get(attributeName);
-                if (serviceProviders == null) {
-                    serviceProviders = new ArrayList<>();
-                    serviceMap.put(attributeName, serviceProviders);
-                }
-                serviceProviders.add(provider);
-            }
+        Map<String, List<IRadiusServiceProvider>> services = SERVICE_MAP.get();
+        if (services.isEmpty()) {
+            services = loadServiceMap(session);
+            SERVICE_MAP.set(services);
         }
-        return serviceMap;
-    }
-
-    private static String getRealmName(String attributeName, RadiusPacket radiusPacket) {
-        RadiusAttribute attribute = radiusPacket.getAttribute(attributeName);
-        return (attribute != null) ? attribute.getValueString() : null;
-    }
-
-    private static RealmModel getDefaultRealm(KeycloakSession session) {
-        List<RealmModel> realms = session.realms()
-                .getRealmsStream().filter(realmModel -> realmModel
-                        .getClientsStream().anyMatch(clientModel -> Objects.equals(
-                                clientModel.getProtocol(),
-                                RadiusLoginProtocolFactory.RADIUS_PROTOCOL)))
-                .toList();
-        switch (realms.size()) {
-            case 0:
-                throw new IllegalStateException("Radius Realm does not exist. " +
-                        "Please create at least one realm with radius client");
-            case DEFAULT_REALM:
-                break;
-            default:
-                throw new IllegalStateException("Found more than one Radius Realm (" +
-                        realms.stream().map(RealmModel::getName)
-                                .collect(Collectors.joining(", ")) +
-                        "). If you expect to use the Default Realm, " +
-                        "than you should use only one realm with radius client");
-        }
-        return realms.getFirst();
-    }
-
-    private static RealmModel getRealmFromUserName(KeycloakSession session,
-                                                   RadiusPacket radiusPacket) {
-        String realmName = StringUtils.substringAfterLast(radiusPacket.getAttribute("User-Name")
-                .getValueString(), "@");
-        RealmModel realm = null;
-        if (StringUtils.isNotEmpty(realmName)) {
-            realm = session.realms().getRealmByName(realmName);
-        }
-        return (realm == null) ? getDefaultRealm(session) : realm;
-    }
-
-    private static RealmModel getRealm(KeycloakSession session,
-                                       RadiusPacket radiusPacket,
-                                       Collection<String> attributes) {
-        for (String attribute : attributes) {
-            String realmName = getRealmName(attribute, radiusPacket);
-            if (realmName != null) {
-                return session.realms().getRealmByName(realmName);
-            }
-        }
-        return getRealmFromUserName(session, radiusPacket);
+        return services;
     }
 
     public static RealmModel getRealm(KeycloakSession session, RadiusPacket radiusPacket) {
-        List<String> attributes = getRealmAttributes(session);
-        return getRealm(session, radiusPacket, attributes);
+        return RadiusRealmResolver.resolve(session, radiusPacket,
+                getRealmAttributes(session));
     }
 
     // use for testing only
-    public static Map<String, List<IRadiusServiceProvider>> getServiceMap0() {
-        return serviceMap;
+    public static void setServiceMap(Map<String, List<IRadiusServiceProvider>> services) {
+        SERVICE_MAP.set(Map.copyOf(services));
     }
 
     // use for testing only
     public static void setRealmAttributes(List<String> realmAttributes) {
-        RadiusHelper.realmAttributes = realmAttributes;
+        REALM_ATTRIBUTES.set(List.copyOf(realmAttributes));
     }
 }

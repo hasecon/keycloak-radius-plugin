@@ -1,5 +1,6 @@
 package com.github.vzakharchenko.radius.radius.handlers.otp;
 
+import com.github.vzakharchenko.radius.models.OtpHolder;
 import com.github.vzakharchenko.radius.radius.handlers.session.KeycloakSessionUtils;
 import com.github.vzakharchenko.radius.radius.holder.IRadiusUserInfo;
 import org.keycloak.credential.CredentialModel;
@@ -80,7 +81,7 @@ public class OTPPasswordFactory implements IOtpPasswordFactory {
     }
 
     @Override
-    public void validOTP(KeycloakSession session, String password, String credId, String type) {
+    public boolean validOTP(KeycloakSession session, String password, String credId) {
         IRadiusUserInfo radiusSessionInfo = KeycloakSessionUtils
                 .getRadiusSessionInfo(session);
         UserModel userModel = radiusSessionInfo.getUserModel();
@@ -88,7 +89,24 @@ public class OTPPasswordFactory implements IOtpPasswordFactory {
         OTPCredentialProvider provider = (OTPCredentialProvider) session
                 .getProvider(CredentialProvider.class,
                         OTPCredentialProviderFactory.PROVIDER_ID);
-        provider.isValid(realm, userModel, new UserCredentialModel(credId, type, password));
+        return provider.isValid(realm, userModel,
+                new UserCredentialModel(credId, OTPCredentialModel.TYPE, password));
     }
 
+    @Override
+    public boolean consumeUsedOtp(KeycloakSession session) {
+        String accepted = KeycloakSessionUtils.getRadiusSessionInfo(session)
+                .getActivePassword();
+        if (accepted == null || accepted.isEmpty()) {
+            return true;
+        }
+        for (OtpHolder holder : getOTPs(session).getOtpHolderMap().values()) {
+            for (String code : holder.getPasswords()) {
+                if (accepted.endsWith(code)) {
+                    return validOTP(session, code, holder.getCredentialModel().getId());
+                }
+            }
+        }
+        return true;
+    }
 }

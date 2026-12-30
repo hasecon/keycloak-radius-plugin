@@ -6,7 +6,6 @@ import org.keycloak.common.util.Time;
 import org.keycloak.models.UserSessionModel;
 import org.keycloak.representations.IDToken;
 
-import java.util.Objects;
 
 
 public final class RadiusSessionPasswordManager implements IRadiusSessionPasswordManager {
@@ -15,6 +14,7 @@ public final class RadiusSessionPasswordManager implements IRadiusSessionPasswor
     public static final String RADIUS_SESSION_PASSWORD = "RADIUS_SESSION_PASSWORD";
     public static final String RADIUS_SESSION_EXPIRATION = "RADIUS_SESSION_EXPIRATION";
     public static final String RADIUS_SESSION_PASSWORD_TYPE = "RADIUS_SESSION_PASSWORD_TYPE";
+    public static final long MAX_LIFETIME_SECONDS = 300L;
 
     private static final RadiusSessionPasswordManager
             INSTANCE = new RadiusSessionPasswordManager();
@@ -45,11 +45,22 @@ public final class RadiusSessionPasswordManager implements IRadiusSessionPasswor
         if (sessionNote == null) {
             sessionNote = RadiusHelper.generatePassword();
             sessionModel.setNote(RADIUS_SESSION_PASSWORD, sessionNote);
-            sessionModel.setNote(RADIUS_SESSION_EXPIRATION, String.valueOf(token.getExp()));
+            sessionModel.setNote(RADIUS_SESSION_EXPIRATION, String.valueOf(expiration(token)));
             sessionModel.setNote(RADIUS_SESSION_PASSWORD_TYPE, String.valueOf(BooleanUtils
                     .toBooleanDefaultIfNull(oneTomePassword, true)));
         }
         return sessionNote;
+    }
+
+    /**
+     * The password lives as long as the token that carries it, and never longer than
+     * {@link #MAX_LIFETIME_SECONDS}: it is meant to be used right away.
+     */
+    private static long expiration(IDToken token) {
+        long latest = Time.currentTime() + MAX_LIFETIME_SECONDS;
+        Long tokenExpiration = token.getExp();
+        return tokenExpiration == null || tokenExpiration <= 0
+                ? latest : Math.min(tokenExpiration, latest);
     }
 
     private void clear(UserSessionModel sessionModel) {
@@ -60,7 +71,7 @@ public final class RadiusSessionPasswordManager implements IRadiusSessionPasswor
     @Override
     public void clearIfExists(UserSessionModel sessionModel, String password) {
         String sessionNote = getCurrentPassword(sessionModel);
-        if (Objects.equals(sessionNote, password) &&
+        if (RadiusHelper.constantTimeEquals(sessionNote, password) &&
                 BooleanUtils.toBooleanDefaultIfNull(
                         BooleanUtils.toBooleanObject(sessionModel
                                 .getNote(RADIUS_SESSION_PASSWORD_TYPE)), true)) {

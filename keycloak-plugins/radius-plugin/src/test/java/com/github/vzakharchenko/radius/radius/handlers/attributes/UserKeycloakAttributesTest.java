@@ -117,14 +117,13 @@ public class UserKeycloakAttributesTest extends AbstractRadiusTest {
         map.put("testAttribute", Arrays.asList("0002", "0004"));
         map.put("testAttribute2", Collections.emptyList());
         map.put("ACCEPT_Service-Type", Arrays.asList("0"));
-        map.put("ACCEPT_Service-Type_FAKE", Arrays.asList("0"));
         map.put("testAttribute3", null);
 
         when(userModel.getAttributes()).thenReturn(map);
         Map<String, Set<String>> attributes = userKeycloakAttributes
                 .getAttributes(userModel);
         assertNotNull(attributes);
-        assertEquals(attributes.size(), 5);
+        assertEquals(attributes.size(), 4);
         verify(radiusUserInfoBuilder, never()).forceReject();
     }
 

@@ -10,5 +10,8 @@ public interface IAccountingSessionManager {
 
     boolean isValidSession();
 
-    void logout();
+    /**
+     * @return work for after the transaction of the request, or null
+     */
+    Runnable logout();
 }

@@ -1,0 +1,27 @@
+Keycloak RADIUS plugin
+Copyright the keycloak-radius-plugin contributors
+
+Licensed under the Apache License, Version 2.0; see the LICENSE file.
+
+Third-party software in the radius-plugin JAR
+---------------------------------------------
+
+tinyradius-netty
+  Bundled build:  com.github.vzakharchenko:tinyradius-netty:1.1.4.1 (Maven Central)
+  Project:        https://github.com/vzakharchenko/tinyradius-netty, a fork of
+                  https://github.com/globalreachtech/tinyradius-netty
+  Source code:    tinyradius-netty-1.1.4.1-sources.jar on Maven Central, next to the binary
+  License:        GNU Lesser General Public License, version 2.1
+                  The text is in the JAR at META-INF/licenses/LGPL-2.1.txt and at
+                  https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+
+  The library is included as its original classes in the package org.tinyradius. It is not
+  renamed. One change is made while the JAR is assembled: calls to
+  javax.xml.bind.DatatypeConverter are redirected to jakarta.xml.bind.DatatypeConverter,
+  because Keycloak ships only the Jakarta class.
+
+  You may use another version of the library. Set vzakharchenko-tinyradius-netty.version in
+  keycloak-plugins/pom.xml and rebuild, or replace the org/tinyradius classes in the JAR.
+
+All other libraries the plugin uses are provided by the Keycloak server and are not
+distributed with the plugin.

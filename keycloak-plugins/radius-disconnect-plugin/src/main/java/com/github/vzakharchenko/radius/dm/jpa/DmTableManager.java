@@ -2,17 +2,23 @@ package com.github.vzakharchenko.radius.dm.jpa;
 
 import com.github.vzakharchenko.radius.dm.models.DisconnectMessageModel;
 
+import java.time.Instant;
 import java.util.List;
 
 public interface DmTableManager {
     void saveRadiusSession(DisconnectMessageModel disconnectMessageModel);
 
-    DisconnectMessageModel getDisconnectMessage(String userName, String radiusSessionId);
+    /** The most recent record of a RADIUS session of a user in one realm. */
+    DisconnectMessageModel getDisconnectMessage(String realmId, String userName,
+                                                String radiusSessionId);
 
     List<DisconnectMessageModel> getAllActiveSessions();
 
+    /** One page of the active sessions of a Called-Station-Id, oldest first. */
     List<DisconnectMessageModel> getAllActiveSessions(String realmId,
-                                                      String calledStationId);
+                                                      String calledStationId,
+                                                      int first,
+                                                      int max);
 
     DisconnectMessageModel getActiveSession(String realmId,
                                             String ip,
@@ -25,4 +31,11 @@ public interface DmTableManager {
     void failEndSession(DisconnectMessageModel dmm, String message);
 
     void increaseEndAttempts(DisconnectMessageModel dmm, String message);
+
+    /**
+     * Deletes records of sessions that ended before the given moment, a batch at a time.
+     *
+     * @return the number of sessions deleted
+     */
+    int purgeEndedSessions(Instant endedBefore);
 }

@@ -14,6 +14,9 @@ import org.keycloak.http.HttpRequest;
 import org.keycloak.models.ModelException;
 import org.keycloak.models.PasswordPolicy;
 import org.keycloak.sessions.AuthenticationSessionModel;
+import org.keycloak.policy.PasswordPolicyManagerProvider;
+import org.keycloak.policy.PolicyError;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
@@ -25,6 +28,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertNotNull;
 import static org.testng.Assert.assertTrue;
 
 public class UpdateRadiusPasswordTest extends AbstractRadiusTest {
@@ -132,6 +137,32 @@ public class UpdateRadiusPasswordTest extends AbstractRadiusTest {
         verify(context).success();
         verify(subjectCredentialManager)
                 .createStoredCredential(any(CredentialModel.class));
+    }
+
+    /** H15: the RADIUS password follows the password policy of the realm. */
+    @Test
+    public void passwordAgainstThePolicyIsNotStored() {
+        PasswordPolicyManagerProvider policyManager =
+                session.getProvider(PasswordPolicyManagerProvider.class);
+        when(policyManager.validate(realmModel, userModel, "1111"))
+                .thenReturn(new PolicyError("invalidPasswordMinLengthMessage", 12));
+        updateRadiusPassword.processAction(context);
+        verify(context, never()).success();
+        verify(context).challenge(any());
+        verify(loginFormsProvider).setError("invalidPasswordMinLengthMessage", 12);
+        verify(subjectCredentialManager, never())
+                .updateStoredCredential(any(CredentialModel.class));
+        verify(subjectCredentialManager, never())
+                .createStoredCredential(any(CredentialModel.class));
+    }
+
+    @Test
+    public void storedPasswordIsEncryptedAndDated() {
+        updateRadiusPassword.processAction(context);
+        ArgumentCaptor<CredentialModel> stored = ArgumentCaptor.forClass(CredentialModel.class);
+        verify(subjectCredentialManager).updateStoredCredential(stored.capture());
+        assertFalse(stored.getValue().getSecretData().contains("1111"));
+        assertNotNull(stored.getValue().getCreatedDate());
     }
 
     @Test

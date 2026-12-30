@@ -1,5 +1,6 @@
 package com.github.vzakharchenko.radius.radius.handlers.protocols;
 
+import com.github.vzakharchenko.radius.RadiusHelper;
 import com.github.vzakharchenko.radius.radius.handlers.session.KeycloakSessionUtils;
 import com.github.vzakharchenko.radius.radius.handlers.session.PasswordData;
 import com.github.vzakharchenko.radius.radius.holder.IRadiusUserInfoGetter;
@@ -94,7 +95,7 @@ public class PAPProtocol extends AbstractAuthProtocol {
         if (StringUtils.isEmpty(userPassword)) {
             return false;
         }
-        return userPassword.equals(password);
+        return RadiusHelper.constantTimeEquals(password, userPassword);
     }
 
     @Override
@@ -116,12 +117,12 @@ public class PAPProtocol extends AbstractAuthProtocol {
 
 
     @Override
-    public boolean verifyPasswordWithoutOtp() {
+    protected boolean verifyPasswordWithoutOtp() {
         return verifyPapPassword(accessRequest.getUserPassword());
     }
 
     @Override
-    public boolean verifyPasswordOtp() {
+    protected boolean verifyPasswordOtp() {
         if (supportOtpWithoutPassword()) {
             // triggers OtpWithoutPassword branch in AbstractAuthProtocol.verifyPasswordWithOtp()
             return super.verifyPasswordOtp();

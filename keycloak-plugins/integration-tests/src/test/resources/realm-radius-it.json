@@ -1,0 +1,370 @@
+{
+  "realm": "radius-it",
+  "enabled": true,
+  "sslRequired": "none",
+  "clients": [
+    {
+      "clientId": "radius-nas",
+      "name": "RADIUS network access servers",
+      "enabled": true,
+      "protocol": "radius-protocol",
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "attributes": {
+        "radius.OTP": "true"
+      }
+    },
+    {
+      "clientId": "session-api-viewer",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "session-api-viewer-secret-0123456789",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": true
+    },
+    {
+      "clientId": "session-api-manager",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "session-api-manager-secret-0123456789",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": true
+    },
+    {
+      "clientId": "session-api-none",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "session-api-none-secret-0123456789",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": true
+    }
+  ],
+  "groups": [
+    {
+      "name": "staff",
+      "attributes": {
+        "Reply-Message": [
+          "staff member"
+        ]
+      },
+      "subGroups": [
+        {
+          "name": "netadmins",
+          "attributes": {
+            "Filter-Id": [
+              "netadmin"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "blocked-nas",
+      "attributes": {
+        "REJECT_NAS-Identifier": [
+          "some-other-nas, integration-test-nas"
+        ]
+      }
+    },
+    {
+      "name": "typo-rule",
+      "attributes": {
+        "REJECT_NAS-Identifer": [
+          "integration-test-nas"
+        ]
+      }
+    }
+  ],
+  "users": [
+    {
+      "username": "alice",
+      "enabled": true,
+      "firstName": "Alice",
+      "lastName": "Example",
+      "email": "alice@example.test",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "alice-Password-1",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/staff"
+      ]
+    },
+    {
+      "username": "bob",
+      "enabled": false,
+      "firstName": "Bob",
+      "lastName": "Example",
+      "email": "bob@example.test",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "bob-Password-1",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "carol",
+      "enabled": true,
+      "firstName": "Carol",
+      "lastName": "Example",
+      "email": "carol@example.test",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "carol-Password-1",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "proxied"
+      ]
+    },
+    {
+      "username": "dave",
+      "enabled": true,
+      "firstName": "Dave",
+      "lastName": "Example",
+      "email": "dave@example.test",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dave-Password-1",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "proxied"
+      ]
+    },
+    {
+      "username": "erin",
+      "enabled": true,
+      "firstName": "Erin",
+      "lastName": "Example",
+      "email": "erin@example.test",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "erin-Password-1",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "proxied-unreachable"
+      ]
+    },
+    {
+      "username": "frank",
+      "enabled": true,
+      "firstName": "Frank",
+      "lastName": "Example",
+      "email": "frank@example.test",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "frank-Password-1",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/staff/netadmins"
+      ]
+    },
+    {
+      "username": "grace",
+      "enabled": true,
+      "firstName": "Grace",
+      "lastName": "Example",
+      "email": "grace@example.test",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "grace-Password-1",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/blocked-nas"
+      ]
+    },
+    {
+      "username": "heidi",
+      "enabled": true,
+      "firstName": "Heidi",
+      "lastName": "Example",
+      "email": "heidi@example.test",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "heidi-Password-1",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/typo-rule"
+      ]
+    },
+    {
+      "username": "ivan",
+      "enabled": true,
+      "firstName": "Ivan",
+      "lastName": "Example",
+      "email": "ivan@example.test",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "ivan-Password-1",
+          "temporary": false
+        }
+      ],
+      "attributes": {
+        "REJECT_RADIUS": [
+          "true"
+        ]
+      }
+    },
+    {
+      "username": "judy",
+      "enabled": true,
+      "firstName": "Judy",
+      "lastName": "Example",
+      "email": "judy@example.test",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "judy-Password-1",
+          "temporary": true
+        }
+      ],
+      "requiredActions": [
+        "UPDATE_PASSWORD"
+      ]
+    },
+    {
+      "username": "karl",
+      "enabled": true,
+      "firstName": "Karl",
+      "lastName": "Example",
+      "email": "karl@example.test",
+      "emailVerified": true,
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "karl-Password-1",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "liam",
+      "enabled": true,
+      "firstName": "Liam",
+      "lastName": "Example",
+      "email": "liam@example.test",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "liam-Password-1",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "proxied-legacy"
+      ]
+    },
+    {
+      "username": "mona",
+      "enabled": true,
+      "firstName": "Mona",
+      "lastName": "Example",
+      "email": "mona@example.test",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "mona-Password-1",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "proxied-unknown"
+      ]
+    }
+  ],
+  "roles": {
+    "realm": [
+      {
+        "name": "proxied",
+        "description": "authenticated by Keycloak and by the upstream RADIUS server",
+        "attributes": {
+          "RadiusProxyUpstream": [
+            "upstream"
+          ]
+        }
+      },
+      {
+        "name": "proxied-unreachable",
+        "description": "upstream server that never answers",
+        "attributes": {
+          "RadiusProxyUpstream": [
+            "silent"
+          ]
+        }
+      },
+      {
+        "name": "proxied-legacy",
+        "description": "set up the way releases before 2.0 did it: address and secret in the role",
+        "attributes": {
+          "AccessRequestAddress": [
+            "upstream"
+          ],
+          "AccessRequestSecret": [
+            "upstream-secret-0123456789"
+          ],
+          "AccessRequestPort": [
+            "1812"
+          ]
+        }
+      },
+      {
+        "name": "proxied-unknown",
+        "description": "names an upstream that radius.config does not have",
+        "attributes": {
+          "RadiusProxyUpstream": [
+            "no-such-upstream"
+          ]
+        }
+      }
+    ]
+  }
+}

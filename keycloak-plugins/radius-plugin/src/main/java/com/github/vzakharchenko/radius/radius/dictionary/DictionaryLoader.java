@@ -8,6 +8,7 @@ import org.tinyradius.dictionary.MemoryDictionary;
 import org.tinyradius.dictionary.WritableDictionary;
 
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 public final class DictionaryLoader {
 
@@ -15,7 +16,8 @@ public final class DictionaryLoader {
 
     private static final DictionaryLoader INSTANCE = new DictionaryLoader();
 
-    private WritableDictionary writableDictionary;
+    // published only when it is complete, so a request never reads a half-filled dictionary
+    private final AtomicReference<WritableDictionary> loaded = new AtomicReference<>();
 
     private DictionaryLoader() {
     }
@@ -25,24 +27,29 @@ public final class DictionaryLoader {
     }
 
     public Dictionary loadDictionary(KeycloakSession session) {
-        if (writableDictionary == null) {
-            writableDictionary = new MemoryDictionary();
+        WritableDictionary dictionary = loaded.get();
+        if (dictionary == null) {
+            dictionary = new MemoryDictionary();
             Set<IRadiusDictionaryProvider> providers = session
                     .getAllProviders(IRadiusDictionaryProvider.class);
             for (IRadiusDictionaryProvider provider : providers) {
                 LOGGER.info("parse Dictionary " + provider);
-                provider.parseDictionary(writableDictionary);
+                provider.parseDictionary(dictionary);
             }
             for (IRadiusDictionaryProvider provider : providers) {
                 LOGGER.info("parse post Dictionary " + provider);
-                provider.parsePostDictionary(writableDictionary);
+                provider.parsePostDictionary(dictionary);
+            }
+            if (!loaded.compareAndSet(null, dictionary)) {
+                // another thread finished first: all use the same one
+                dictionary = loaded.get();
             }
         }
-        return writableDictionary;
+        return dictionary;
     }
 
     // use for testing only
     public void setWritableDictionary(WritableDictionary writableDictionary) {
-        this.writableDictionary = writableDictionary;
+        loaded.set(writableDictionary);
     }
 }

@@ -1,11 +1,14 @@
 package com.github.vzakharchenko.radius.password;
 
+import com.github.vzakharchenko.radius.configuration.RadiusConfigHelper;
 import com.github.vzakharchenko.radius.models.RadiusCredentialData;
 import com.github.vzakharchenko.radius.models.RadiusSecretData;
 import com.github.vzakharchenko.radius.radius.RadiusLibraryUtils;
+import org.keycloak.common.util.Time;
 import org.keycloak.credential.CredentialModel;
 import org.keycloak.util.JsonSerialization;
 
+import javax.crypto.SecretKey;
 import java.io.IOException;
 
 public final class RadiusCredentialModel extends CredentialModel {
@@ -26,8 +29,8 @@ public final class RadiusCredentialModel extends CredentialModel {
         try {
             RadiusCredentialData credentialData = JsonSerialization
                     .readValue(credentialModel.getCredentialData(), RadiusCredentialData.class);
-            RadiusSecretData secretData = JsonSerialization
-                    .readValue(credentialModel.getSecretData(), RadiusSecretData.class);
+            RadiusSecretData secretData = readable(JsonSerialization
+                    .readValue(credentialModel.getSecretData(), RadiusSecretData.class));
 
             RadiusCredentialModel radiusCredentialModel = new RadiusCredentialModel(
                     credentialData, secretData);
@@ -52,11 +55,27 @@ public final class RadiusCredentialModel extends CredentialModel {
                 credentialData, secretData);
         passwordCredentialModel.setCredentialData(RadiusLibraryUtils
                 .writeValueAsString(credentialData));
-        passwordCredentialModel.setSecretData(RadiusLibraryUtils
-                .writeValueAsString(secretData));
+        passwordCredentialModel.setSecretData(RadiusLibraryUtils.writeValueAsString(
+                new RadiusSecretData(CredentialCipher.seal(password, key()))));
         passwordCredentialModel.setType(TYPE);
         passwordCredentialModel.setId(id);
+        // the age of the password counts from now; without a date it would count as expired
+        passwordCredentialModel.setCreatedDate(Time.currentTimeMillis());
         return passwordCredentialModel;
+    }
+
+    /**
+     * In memory the password itself; getSecretData() keeps what the database holds. The key
+     * is only looked up for a password that is encrypted.
+     */
+    private static RadiusSecretData readable(RadiusSecretData stored) {
+        return CredentialCipher.isSealed(stored.getPassword())
+                ? new RadiusSecretData(CredentialCipher.open(stored.getPassword(), key()))
+                : stored;
+    }
+
+    private static SecretKey key() {
+        return RadiusConfigHelper.getConfig().getRadiusSettings().getCredentialKey();
     }
 
     public RadiusCredentialData getCredential() {

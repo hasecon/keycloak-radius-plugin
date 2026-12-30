@@ -1,5 +1,7 @@
 package com.github.vzakharchenko.radius.password;
 
+import org.keycloak.policy.PolicyError;
+import org.keycloak.policy.PasswordPolicyManagerProvider;
 import org.jboss.logging.Logger;
 import org.keycloak.Config;
 import org.keycloak.authentication.InitiatedActionSupport;
@@ -112,6 +114,12 @@ public class UpdateRadiusPassword implements RequiredActionProvider,
     protected void success(RequiredActionContext context,
                            String passwordNew) {
         UserModel user = context.getUser();
+        PolicyError refused = context.getSession()
+                .getProvider(PasswordPolicyManagerProvider.class)
+                .validate(context.getRealm(), user, passwordNew);
+        if (refused != null) {
+            throw new ModelException(refused.getMessage(), refused.getParameters());
+        }
         List<CredentialModel> credentials = user.credentialManager()
                 .getStoredCredentialsByTypeStream(
                         RadiusCredentialModel.TYPE).collect(Collectors.toList());

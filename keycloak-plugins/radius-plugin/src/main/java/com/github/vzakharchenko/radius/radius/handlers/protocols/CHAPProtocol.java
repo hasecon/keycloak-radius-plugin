@@ -10,7 +10,6 @@ import org.tinyradius.packet.RadiusPacket;
 import java.nio.ByteBuffer;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.Arrays;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
@@ -71,7 +70,7 @@ public class CHAPProtocol extends AbstractAuthProtocol {
             } else if (chapPassword == null || chapPassword.length != 17) {
                 LOGGER.warn("CHAP password must be 17 bytes");
             } else {
-                return Arrays.equals(chapPassword,
+                return MessageDigest.isEqual(chapPassword,
                         computeChapPassword(chapPassword[0], plaintext, chapChallenge));
             }
         }
