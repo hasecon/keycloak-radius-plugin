@@ -1,431 +1,302 @@
-# Embedded Radius Server in [Keycloak](https://www.keycloak.org/) SSO
+# Embedded RADIUS server for [Keycloak](https://www.keycloak.org/)
 
-> [!WARNING]
-> Unmaintained. No security updates are provided. Not recommended for production use.
+[![CI](https://github.com/hasecon/keycloak-radius-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/hasecon/keycloak-radius-plugin/actions/workflows/ci.yml)
 
-[![CircleCI](https://circleci.com/gh/vzakharchenko/keycloak-radius-plugin/tree/master.svg?style=svg)](https://circleci.com/gh/vzakharchenko/keycloak-radius-plugin/tree/master)
-![Java CI with Maven](https://github.com/vzakharchenko/keycloak-radius-plugin/workflows/Java%20CI%20with%20Maven/badge.svg)
-![Node.js Examples](https://github.com/vzakharchenko/keycloak-radius-plugin/workflows/Node.js%20Examples/badge.svg)
-[![Coverage Status](https://coveralls.io/repos/github/vzakharchenko/keycloak-radius-plugin/badge.svg?branch=master)](https://coveralls.io/github/vzakharchenko/keycloak-radius-plugin?branch=master)
-[![Maven Central](https://maven-badges.herokuapp.com/maven-central/com.github.vzakharchenko/keycloak-plugins/badge.svg)]
-<a href="https://codeclimate.com/github/vzakharchenko/keycloak-radius-plugin/maintainability"><img src="https://api.codeclimate.com/v1/badges/499d56ae9242cfaf2cbb/maintainability" /></a>
+A set of Keycloak provider JARs that run a RADIUS server inside Keycloak, so network devices
+(switches, Wi-Fi controllers, VPN gateways, hotspots) authenticate users against Keycloak.
 
-Run radius server inside [keycloak](https://www.keycloak.org/).
-features:
-- Embedded radius server in [keycloak](https://www.keycloak.org/)
-- use keycloak authentication and authorization for the embedded RADIUS server
-- [radius oidc password](Examples/OneTimePasswordJSExample)
-- [webAuthn authentication. Radius Authentication using your fingerprint or FIDO2 security key](Examples/WebAuthnJSExample)
-- [radius OTP password (TOTP/HOTP via Google Authenticator or FreeOTP)](#otp-password)
-- use [Keycloak user credentials, if radius access-request protocol is PAP](#mapping-radius-password-to-keycloak-credentials) Otherwise is using [Keycloak Radius credentials](#keycloak-radius-credentials) or OTP
-- [use Kerberos/ldap credentials(only if Radius client use PAP authorization)](#mapping-radius-password-to-keycloak-credentials)
-- can work as [radius proxy](#radius-proxy)
-- support [Radsec Protocol](keycloak-plugins/rad-sec-plugin/README.md#radsec-example) (Radius over TLS)
-- Map Keycloak [authorization](#assign-radius-attributes-to-authorization-resource) ,  [Role](#assign-radius-attributes-to-role), [Group](#assign-radius-attributes-to-group) and [User](#assign-radius-attributes-to-user) Attributes to Radius Attributes
-- conditional attributes for authorization/Role/Group/User
-- reject attribute for authorization/Role/Group/User
-- dynamically assign attributes based on keycloak policies(Role, [javascript](Examples/RadiusAuthorizationJSExample), Time, User)
-- start/stop Keycloak Session ![sessionManagment.png](./docs/sessionManagment.png)
-- BackChannel logout(Disconnect-message request)
-- Service to Service communication
-- [Mikrotik plugin](keycloak-plugins/mikrotik-radius-plugin)
-- [Cisco plugin](keycloak-plugins/cisco-radius-plugin) (thanks [vbkunin](https://github.com/vbkunin))
-- [Chillispot plugin](keycloak-plugins/chillispot-radius-plugin)
-- [Social Hotspot Login](https://github.com/vzakharchenko/mikrotik-hotspot-oauth)
-- [PPTP VPN with Radsec](https://github.com/vzakharchenko/pptp-radius-docker)
-- [L2TP IPSec VPN with Radius and Radsec](https://github.com/vzakharchenko/l2tp-ipsec-radius-docker)
-- Specify Realm in username: username@realm
-- support docker arm64 and arm/v7
+> [!IMPORTANT]
+> This is the maintained fork of the archived project
+> [vzakharchenko/keycloak-radius-plugin](https://github.com/vzakharchenko/keycloak-radius-plugin).
+> Version 2.0 is secure by default and **not** a drop-in replacement for 1.x: read
+> [UPGRADING.md](UPGRADING.md) before you replace an existing installation.
 
-## Examples
- - [Assign attributes dynamically using javascript policy](Examples/RadiusAuthorizationJSExample)
- - [Reject and Accept by condition example](Examples/ConditionAccessRequestJSExample)
- - [Radius and OIDC integration example](Examples/OneTimePasswordJSExample)
- - [OTP Password example](Examples/OTPPasswordJSExample)
- - [Ldap Password with OTP example](Examples/LdapOtpExample)
- - [Default Realm example(if the radius client does not support realm attribute)](Examples/RadiusDefaultRealmJSExample)
- - [An example of a call from  backend service to radius using a service account (Service to Service communication)](Examples/RadiusServiceAccountJSExample)
- - [WebAuthn authentication. Radius Authentication using your fingerprint or FIDO2 security key](Examples/WebAuthnJSExample)
+| | |
+|---|---|
+| Keycloak | 26.8 (the exact version is `keycloak.version` in [pom.xml](pom.xml)) |
+| Java | 21 or 25 |
+| Reporting a vulnerability | [SECURITY.md](SECURITY.md) |
+| Security documentation | [docs/security/](docs/security/README.md) |
 
-## Donate
-<a href="https://secure.wayforpay.com/button/bf1e79d05af0c" style="display:inline-block!important;background:#2B3160 url('https://s3.eu-central-1.amazonaws.com/w4p-merch/button/bg6x2.png') no-repeat center right;background-size:cover;width: 256px!important;height:54px!important;border:none!important;border-radius:14px!important;padding:5px 14px!important;text-decoration:none!important;box-shadow:3px 2px 8px rgba(71,66,66,0.22)!important;text-align:left!important;box-sizing:border-box!important;" onmouseover="this.style.opacity='0.8';" onmouseout="this.style.opacity='1';"><span style="font-family:Verdana,Arial,sans-serif!important;font-weight:bold!important;font-size:14px!important;color:#ffffff!important;line-height:18px!important;vertical-align:middle!important;">Donate to<br>@vzakharchenko</span></a>
+## Features
 
-## Release Setup
-1. Download  keycloak-radius.zip asset from [github releases](https://github.com/vzakharchenko/keycloak-radius-plugin/releases)
-2. unzip release <pre><code>unzip keycloak-radius.zip -d keycloak-radius</pre></code>
-3. run keycloak  <pre><code>sh keycloak-radius/bin/standalone.sh  -c standalone.xml -b 0.0.0.0 -Djboss.bind.address.management=0.0.0.0 --debug 8190 -Djboss.http.port=8090</pre></code>
-4. open http://localhost:8090
-5. initialize keycloak master realm
-## Docker Container
-[Run inside Docker Container](docker/README.md)
-## Manual Setup
-### build project
-***requirements***: java jdk 21 and above, maven 3.9 and above
- - ```cd keycloak-plugins```
- - ```mvn clean install```
-### Configure Keycloak (based on Quarkus)
-***requirements***: [keycloak 26.5.4(https://github.com/keycloak/keycloak/releases/download/26.5.4/keycloak-26.5.4.zip)
+- RADIUS authentication (PAP by default; CHAP and MSCHAPv2 per device, opt-in) and accounting
+  over UDP, and [RADIUS over TLS (RadSec)](keycloak-plugins/rad-sec-plugin/README.md) with
+  mutual TLS
+- Passwords are checked by Keycloak, including LDAP and Kerberos federation (PAP only)
+- [OTP](#otp) (TOTP/HOTP) appended to the password; codes cannot be reused
+- Keycloak brute force detection applies to RADIUS logins
+- Message-Authenticator required and sent (BlastRADIUS, CVE-2024-3596)
+- RADIUS reply attributes from [roles, groups, users and authorization
+  resources](#radius-attributes), with conditions and reject rules
+- A device is listed with its own addresses, secret, realms and protocols
+- Accounting Start/Stop is mapped to Keycloak user sessions
+- [Disconnect-Message](keycloak-plugins/radius-disconnect-plugin/README.md) when a Keycloak
+  session ends, and a small REST API for the active RADIUS sessions
+- [Proxy](keycloak-plugins/proxy-radius-plugin/README.md) to an upstream RADIUS server
+- Dictionaries for [MikroTik](keycloak-plugins/mikrotik-radius-plugin/README.md), Cisco and
+  ChilliSpot, and your own [dictionary file](#custom-dictionary)
+- One-time [session passwords](Examples/OneTimePasswordJSExample) from an OpenID Connect login
+
+Not supported: EAP (so no WPA-Enterprise/802.1X with EAP methods), Access-Challenge, and
+Disconnect-Messages to RadSec devices.
+
+## Support policy
+
+- Only the latest Keycloak minor release is supported, as with Keycloak itself.
+- A plugin release follows a Keycloak patch release within 7 days and a minor release within
+  30 days. A weekly job builds against Keycloak nightly to find breaking changes early.
+- Releases are tagged `v<plugin version>-<keycloak version>`, for example `v2.0.0-26.8.4`.
+  Run the plugin only on the Keycloak version in its tag.
+- Security fixes go into the latest release only.
+
+## Install
+
+### Container image
+
 ```bash
-cp ${SOURCE}/keycloak-plugins/radius-plugin/target/radius-plugin-*.jar \
-   ${SOURCE}/keycloak-plugins/rad-sec-plugin/target/rad-sec-plugin-*.jar \
-   ${SOURCE}/keycloak-plugins/mikrotik-radius-plugin/target/mikrotik-radius-plugin-*.jar \
-   ${SOURCE}/keycloak-plugins/cisco-radius-plugin/target/cisco-radius-plugin-*.jar \
-   ${SOURCE}/keycloak-plugins/chillispot-radius-plugin/target/chillispot-radius-plugin-*.jar \
-   ${SOURCE}/keycloak-plugins/radius-disconnect-plugin/target/radius-disconnect-plugin-*.jar \
-   ${SOURCE}/keycloak-plugins/proxy-radius-plugin/target/proxy-radius-plugin-*.jar \
-   ${SOURCE}/keycloak-radius-plugin/keycloak-plugins/radius-theme/target/radius-theme-*.zip \
-     ${KEYCLOAK_PATH}/providers/
+docker pull ghcr.io/hasecon/keycloak-radius-plugin:<tag>
 ```
-where
-- **KEYCLOAK_PATH** - Path where you are unpacked keycloak-26.5.4.zip [(you can use RADIUS_CONFIG_PATH instead of KEYCLOAK_PATH)](#environment-variables)
-- **SOURCE** - Path where you checked out the code and built the project
 
-### Environment Variables
+The image is the official Keycloak image with the provider JARs added. It contains no
+configuration and no secret, and refuses to start without a mounted `radius.config`. See
+[docker/README.md](docker/README.md).
 
-| Variable Name      | Variable Value                         | Config file Location                         |
-|--------------------|----------------------------------------|----------------------------------------------|
-| KEYCLOAK_PATH      | Path where you are unpacked keycloak   | ${KEYCLOAK_PATH}/config/radius.config        |
-| RADIUS_CONFIG_PATH | Path where you store radius.config     | ${RADIUS_CONFIG_PATH}/radius.config          |
+### Provider JARs
 
-Examples:
-```
-export RADIUS_CONFIG_PATH= /opt/keycloak/radius/config
-```
-or
-```
-export KEYCLOAK_PATH= /opt/keycloak/
-```
-## Developer Setup
-requirements: java jdk 21 and above, maven 3.9 and above, bash, GIT repo checked out
-- ```keycloak/init.sh``` - downloads the current Keycloak release
-- ```keycloak/build.sh``` - cleans, builds and installs the development Keycloak with radius-plugin(s)
-- ```keycloak/buildAndStart.sh``` - calls build.sh and start.sh
-- ```keycloak/buildAndStartDb.sh``` - calls build.sh, restores your saved db etc. and calls start.sh
-- ```keycloak/start.sh``` - starts the development Keycloak
-- ```keycloak/saveDb.sh``` - saves a copy your db/realms, config, additional plugins/themes
+1. Download the JARs, `SHA256SUMS` and the SBOM from the
+   [GitHub release](https://github.com/hasecon/keycloak-radius-plugin/releases) that matches
+   your Keycloak version, and verify them:
+   ```bash
+   sha256sum -c SHA256SUMS
+   gh attestation verify radius-plugin-*.jar --repo hasecon/keycloak-radius-plugin
+   ```
+2. Copy the JARs to `${KEYCLOAK_HOME}/providers/`. `radius-plugin` is required; the others
+   are optional (`rad-sec-plugin`, `radius-disconnect-plugin`, `proxy-radius-plugin`,
+   `mikrotik-radius-plugin`, `cisco-radius-plugin`, `chillispot-radius-plugin`).
+3. Create [`radius.config`](#configuration).
+4. Run `bin/kc.sh build`, then start Keycloak.
 
-During development, you usually use `buildAndStartDb.sh`, test some stuff, kill your Keycloak and `saveDb.sh`.
-Change the radius-plugin code and start again with: `buildAndStartDb.sh`, …
+### Build from source
+
+Requires JDK 21 or later. Maven is downloaded by the wrapper.
+
+```bash
+./mvnw clean install                           # tests and static analysis
+./mvnw -Pit clean install                      # also the integration tests (needs Docker)
+./mvnw clean install -DskipTests -Dfast-build  # quick build
+```
+
+The JARs are in `keycloak-plugins/*/target/`.
 
 ## Configuration
-### Radius server config file
--  create file `${KEYCLOAK_PATH}config/radius.config` or `${RADIUS_CONFIG_PATH}/radius.config`
--  example
-    ```json
+
+The server reads `radius.config` (JSON) once at start, from the first of:
+
+| Location | |
+|---|---|
+| `${RADIUS_CONFIG_PATH}/radius.config` | recommended |
+| `${KEYCLOAK_PATH}/config/radius.config` | |
+| `./config/radius.config` | relative to the working directory |
+
+Keycloak does not start when the file is missing or invalid; the log names the setting.
+The file holds secrets: make it readable by the Keycloak user only.
+
+```json
+{
+  "useUdpRadius": true,
+  "authPort": 1812,
+  "accountPort": 1813,
+  "clients": [
     {
-      "sharedSecret": "radsec",
-      "authPort": 1812,
-      "accountPort": 1813,
-      "numberThreads": 8,
-      "useUdpRadius": true,
-      "externalDictionary": "/opt/dictionary",
-      "otpWithoutPassword": [ ],
-      "radsec": {
-        "privateKey": "config/private.key",
-        "certificate": "config/public.crt",
-        "numberThreads": 8,
-        "useRadSec": true
-      },
-       "coa":{
-          "port":3799,
-          "useCoA":true
-       }
+      "name": "office-switch",
+      "addresses": ["192.0.2.10", "2001:db8::/64"],
+      "sharedSecret": "<output of: openssl rand -base64 24>",
+      "realms": ["my-realm"]
     }
-    ```
-where
-   -  **sharedSecret** - Used to secure communication between a RADIUS server and a RADIUS client.
-   -  **authPort** - Authentication and authorization port
-   -  **accountPort** - Accounting port
-   -  **useUdpRadius** - if true, then listen to authPort and accountPort
-   -  **radsec** - radsec configuration
-   -  **privateKey** - private SSL key (https://netty.io/wiki/sslcontextbuilder-and-private-key.html)
-   -  **certificate** - certificates chain
-   -  **useRadSec** - if true, then listen  radsec port
-   -  **numberThreads** - number of connection threads
-   -  **coa** - CoA request configuration
-   -  **port** - CoA port (Mikrotik:3799, Cisco:1700)
-   -  **useCoA** - use CoA request
-   -  **otpWithoutPassword** - allow _OTP without password_ for the supplied protocols (CHAP, MSCHAPV2, PAP),
-      e.g. ```"otpWithoutPassword": [ "chap", "mschapv2", "pap" ]```
-   - **otp** - _deprecated_, ignored if **otpWithoutPassword** is defined, otherwise
-     ```"otp":true``` is interpreted for backward compatibility as ```"otpWithoutPassword": [ "chap", "mschapv2" ]```
-   -  **externalDictionary** - path to the dictionary file in freeradius format
-## Run Keycloak Locally
-   ```bash
-cd keycloak-26.5.4
-sh bin/kc.sh --debug 8190 start-dev --http-port=8090 --features-disabled=organization
+  ],
+  "radsec": { "useRadSec": false },
+  "coa": { "useCoA": false, "port": 3799 }
+}
 ```
 
-### Keycloak Client with Radius Protocol
+### Top level
+
+| Setting | Default | |
+|---|---|---|
+| `useUdpRadius` | `false` | listen on `authPort` and `accountPort` (UDP) |
+| `authPort`, `accountPort` | 1812, 1813 | |
+| `numberThreads` | 8 | network threads; requests are handled on a separate bounded pool |
+| `clients` | none | the devices that may talk to the UDP listener, see below |
+| `allowAnyClient` | `false` | trust every address that knows the top-level `sharedSecret`. Not recommended; without it a top-level `sharedSecret` alone is refused |
+| `otpWithoutPassword` | none | protocols (`pap`, `chap`, `mschapv2`) for which an OTP code alone is accepted, see [OTP](#otp) |
+| `externalDictionary` | none | path of an extra dictionary in FreeRADIUS format |
+| `credentialEncryptionKey` | none | Base64 of 32 random bytes, used to encrypt stored RADIUS passwords. The environment variable `RADIUS_CREDENTIAL_KEY` takes precedence. Required when a device allows CHAP or MSCHAPv2 |
+| `upstreams` | none | upstream servers for the [proxy](keycloak-plugins/proxy-radius-plugin/README.md) |
+| `radsec` | off | [RADIUS over TLS](keycloak-plugins/rad-sec-plugin/README.md) |
+| `coa` | off | [Disconnect-Messages](keycloak-plugins/radius-disconnect-plugin/README.md) |
+
+`radiusIpAccess` and `otp` from 1.x are still read; `radiusIpAccess` logs a deprecation
+warning. Use `clients` and `otpWithoutPassword` instead.
+
+### `clients`
+
+A packet from an address that is not listed is dropped without an answer.
+
+| Setting | Default | |
+|---|---|---|
+| `name` | `client-<n>` | appears in logs; must be unique |
+| `addresses` | required | IP addresses or CIDR ranges (IPv4 and IPv6). An address may belong to one client only |
+| `sharedSecret` | required | at least 16 characters, not a well-known default or a placeholder |
+| `realms` | any realm | realms this device may authenticate against. The first one is used when the request names none |
+| `protocols` | `["PAP"]` | `PAP`, `CHAP`, `MSCHAPV2` |
+| `requireMessageAuthenticator` | `true` | drop Access-Requests without a valid Message-Authenticator. Switch off only for a device that cannot send it, on a trusted network |
+| `accounting` | `true` | accept Accounting-Requests from this device |
+| `accountingRequiresLogin` | `true` | an Accounting Start creates a Keycloak session only when it echoes the `Class` attribute of an Access-Accept from the last 5 minutes for the same user and device |
+| `coaAddress` | source address | literal IP address that Disconnect-Messages for this device are sent to |
+
+### Realm of a request
+
+1. A realm attribute defined by a dictionary plugin (for example `Mikrotik-Realm`)
+2. The suffix of `user@realm`
+3. The first realm under `realms` of the device
+4. The only realm that has an enabled client with the `radius` protocol
+
+The result must be one of the `realms` of the device, and both the realm and its RADIUS
+client must be enabled.
+
+### Keycloak client
+
+Each realm needs one client with the protocol `radius`:
+
 ![radiusProtocol](docs/radiusProtocol.png)
 
-### Mapping Radius Password to Keycloak Credentials
+## Passwords and protocols
 
-| Radius Protocol | Keycloak credentials | Keycloak credentials with OTP | Kerberos credentials | LDAP credentials | [Keycloak Radius credentials](#keycloak-radius-credentials) | [Keycloak Radius credentials](#keycloak-radius-credentials) with OTP | Keycloak OTP without password |
-|-----------------|----------------------|-------------------------------|----------------------|------------------|-----------------------------|--------------------------------------|-------------------------------|
-| PAP             | Yes                  | Yes                           | Yes                  | Yes              | Yes                         | Yes                                  | Yes *1                        |
-| CHAP            | No                   | No                            | No                   | No               | Yes                         | Yes                                  | Yes                           |
-| MSCHAPV2        | No                   | No                            | No                   | No               | Yes                         | Yes                                  | Yes                           |
+| Protocol | Keycloak password | LDAP / Kerberos | RADIUS password | Session password | with OTP |
+|---|---|---|---|---|---|
+| PAP | yes | yes | yes | yes | yes |
+| CHAP | no | no | yes | yes | yes |
+| MSCHAPv2 | no | no | yes | yes | yes |
 
-*1) In contrast to CHAP and MSCHAPV2, an OTP token must be registered with the account for 
-PAP and _OTP without a password_.
-This prevents authentication from being successful with the password only, even if the user does not yet have a token.
-An OTP token code is always required as a second factor (password plus code or code without password).
+CHAP and MSCHAPv2 need a password the server can read back, so they cannot use the Keycloak
+password. They are off unless a device lists them under `protocols`, and they need a
+`credentialEncryptionKey`.
 
+A login is rejected when the realm, the RADIUS client or the user is disabled, the user is
+temporarily locked out, has a pending required action (such as a temporary password), has an
+expired password, or has only a security key (WebAuthn) as second factor.
 
-### Assign Radius Attributes to Role
-> **_NOTE:_**  Composite roles supported
+### RADIUS password
+
+The required action "Update Radius Password" lets a user choose a separate RADIUS password
+for CHAP and MSCHAPv2. It is only offered when a device allows one of these protocols. The
+password follows the realm password policy, including expiry, and is stored encrypted
+(AES-256-GCM) with the `credentialEncryptionKey`. Keep the key outside the database and
+back it up: without it the stored RADIUS passwords are unusable.
+
+![RadiusUserPassword](docs/RadiusUserPassword.png)
+
+### OTP
+
+When a user has an OTP credential, the code is appended to the password:
+`<password><code>`, for example `myPassword123456`. A code is accepted once.
+
+`"otpWithoutPassword": ["pap"]` accepts the code alone. Because that is a single six-digit
+factor, it only works when the realm has brute force detection switched on and the RADIUS
+client in Keycloak has OTP enabled.
+
+Example: [OTP password](Examples/OTPPasswordJSExample).
+
+## RADIUS attributes
+
+Attributes of a role (including composite roles), a group, a user or an authorization
+resource are added to the Access-Accept when their name is in the dictionary. Attributes
+that are not in the dictionary are ignored.
 
 ![RoleAttributes](docs/RoleAttributes.png)
-#### Role Conditional Attributes
-if conditional Attribute is present and has valid value then all other attributes will be applied.
-(Example: apply role attributes only if NAS-IP-Address= 192.168.88.1)
 
-**Structure of Attribute:** <pre>\<PREFIX\>\<ATTRIBUTE_NAME\>=\<values\></pre>
+A user inherits the attributes of the groups they are a member of **and of the parent groups
+of those groups**. Attributes of subgroups are not inherited.
 
-- **PREFIX** = <pre>COND_</pre>
-- **ATTRIBUTE_NAME** attribute name from access-request
-- **VALUES** Comma-separated list of attribute values
+### Rules
 
-Example:
-<pre>COND_NAS-IP-Address = "192.168.88.1, 192.168.88.2"</pre>
-![ConditionalRole](docs/ConditionalRole.png)
-The role will only be applied if the NAS server address is 192.168.88.1 or 192.168.88.2.
-#### Role REJECT Attributes ([Example](Examples/ConditionAccessRequestJSExample))
-if reject Attribute is present and has valid value then access request will be rejected.
-(Example: reject user request if access request contains attribute NAS-IP-Address= 192.168.88.1)
+Rules are attributes with a prefix. The value is a comma-separated list; spaces around the
+values are ignored.
 
-**Structure of Attribute:** <pre>\<PREFIX\>\<ATTRIBUTE_NAME\>=\<values\></pre>
+| Attribute | Effect |
+|---|---|
+| `COND_<attribute> = <values>` | the other attributes of this role, group, user or resource apply only if the request attribute has one of the values |
+| `REJECT_<attribute> = <values>` | reject the request if the request attribute has one of the values |
+| `ACCEPT_<attribute> = <values>` | reject the request unless the request attribute has one of the values |
+| `REJECT_RADIUS = <anything>` | always reject |
 
-- **PREFIX** = <pre>REJECT_</pre>
-- **ATTRIBUTE_NAME** attribute name from access-request
-- **VALUES** Comma-separated list of attribute values
+Example: `REJECT_NAS-IP-Address = 192.0.2.2, 192.0.2.3`
 
-Example:
-<pre>REJECT_NAS-IP-Address = "192.168.88.2"</pre>
-![reject_conditional](docs/reject_conditional.png)
-The role will only be applied if the NAS server address is not 192.168.88.2, otherwise request will be rejected
+Reject rules are evaluated first, in any order. A rule that names an attribute the dictionary
+does not know cannot be evaluated: a `REJECT_` or `ACCEPT_` rule then rejects the request and a
+`COND_` rule leaves the attributes out, with a warning in the log. A typing error in a rule
+therefore never grants access.
 
-#### Role REJECT WITHOUT CONDITION
-If Reject Attribute is present then access request will be rejected.
-**Structure of Attribute:** ```REJECT_RADIUS=<ANY VALUE>```
-Example:
-<pre>REJECT_RADIUS = "true"</pre>
+Because of these rules **a correct password can still end in Access-Reject**.
 
-#### Role ACCEPT Attributes ([Example](Examples/ConditionAccessRequestJSExample))
-if accept Attribute is present and has valid value then access request will be accepted, otherwise rejected.
-(Example: accept user request if access request contains attribute NAS-IP-Address= 192.168.88.1,192.168.88.2)
+Examples: [conditions and reject rules](Examples/ConditionAccessRequestJSExample),
+[attributes from an authorization policy](Examples/RadiusAuthorizationJSExample).
 
-**Structure of Attribute:** <pre>\<PREFIX\>\<ATTRIBUTE_NAME\>=\<values\></pre>
+### Authorization resources
 
-- **PREFIX** = <pre>ACCEPT_</pre>
-- **ATTRIBUTE_NAME** attribute name from access-request
-- **VALUES** Comma-separated list of attribute values
+Enable authorization on the RADIUS client, create a
+[resource](https://www.keycloak.org/docs/latest/authorization_services/#_resource_overview)
+with attributes, and grant it with a
+[policy and permission](https://www.keycloak.org/docs/latest/authorization_services/#_permission_overview).
+The attributes of every resource the user is permitted to use are applied.
 
-Example:
-<pre>ACCEPT_NAS-IP-Address = "192.168.88.1"</pre>
-![acceptConditional](docs/acceptConditional.png)
-The role will only be applied if the NAS server address is not 192.168.88.2, otherwise request will be rejected
+## Accounting and sessions
 
-### Assign Radius Attributes to Group
-> **_NOTE:_**  SubGroups supported
-![groupAttributes](docs/groupAttributes.png)
-#### Group Conditional Attributes
-if conditional Attribute is present and has valid value then all other attributes will be applied.
-(Example: apply group attributes only if NAS-IP-Address= 192.168.88.1)
+Accounting Start creates a Keycloak user session and Accounting Stop removes it, so RADIUS
+sessions are visible in the admin console. With `accountingRequiresLogin` (the default) the
+device must echo the `Class` attribute it received in the Access-Accept, as RFC 2865
+requires. A failed accounting request is not acknowledged, so the device sends it again.
 
-**Structure of Attribute:** <pre>\<PREFIX\>\<ATTRIBUTE_NAME\>=\<values\></pre>
+## Custom dictionary
 
-- **PREFIX** = <pre>COND_</pre>
-- **ATTRIBUTE_NAME** attribute name from access-request
-- **VALUES** Comma-separated list of attribute values
+Create a dictionary in FreeRADIUS format and point `externalDictionary` at it:
 
-Example:
-[Role Conditional Attributes](#role-conditional-attributes)/README.md:1
-#### Group REJECT Attributes
-if reject Attribute is present and has valid value then access request will be rejected.
-(Example: reject user request if access request contains attribute NAS-IP-Address= 192.168.88.1)
-
-**Structure of Attribute:** <pre>\<PREFIX\>\<ATTRIBUTE_NAME\>=\<values\></pre>
-
-- **PREFIX** = <pre>REJECT_</pre>
-- **ATTRIBUTE_NAME** attribute name from access-request
-- **VALUES** Comma-separated list of attribute values
-
-Example:
-[Role REJECT Attributes](#role-reject-attributes)
-
-
-#### Group REJECT WITHOUT CONDITION
-If Reject Attribute is present then access request will be rejected.
-**Structure of Attribute:** ```REJECT_RADIUS=<ANY VALUE>```
-Example:
-<pre>REJECT_RADIUS = "true"</pre>
-
-#### Group ACCEPT Attributes
-if accept Attribute is present and has valid value then access request will be accepted, otherwise rejected.
-(Example: accept user request if access request contains attribute NAS-IP-Address= 192.168.88.1,192.168.88.2)
-
-**Structure of Attribute:** <pre>\<PREFIX\>\<ATTRIBUTE_NAME\>=\<values\></pre>
-
-- **PREFIX** = <pre>ACCEPT_</pre>
-- **ATTRIBUTE_NAME** attribute name from access-request
-- **VALUES** Comma-separated list of attribute values
-
-Example:
-[Role ACCEPT Attributes](#role-accept-attributes)
-### Assign Radius Attributes to User
-![userAttributes](docs/userAttributes.png)
-#### User Conditional Attributes
-if conditional Attribute is present and has valid value then all other attributes will be applied.
-(Example: apply user attributes only if NAS-IP-Address= 192.168.88.1)
-
-**Structure of Attribute:** <pre>\<PREFIX\>\<ATTRIBUTE_NAME\>=\<values\></pre>
-
-- **PREFIX** = <pre>COND_</pre>
-- **ATTRIBUTE_NAME** attribute name from access-request
-- **VALUES** Comma-separated list of attribute values
-
-Example:
-[Role Conditional Attributes](#role-conditional-attributes)/README.md:1
-#### User REJECT Attributes
-if reject Attribute is present and has valid value then access request will be rejected.
-(Example: reject user request if access request contains attribute NAS-IP-Address= 192.168.88.1)
-
-**Structure of Attribute:** <pre>\<PREFIX\>\<ATTRIBUTE_NAME\>=\<values\></pre>
-
-- **PREFIX** = <pre>REJECT_</pre>
-- **ATTRIBUTE_NAME** attribute name from access-request
-- **VALUES** Comma-separated list of attribute values
-
-Example:
-[Role REJECT Attributes](#role-reject-attributes)
-#### User ACCEPT Attributes
-if accept Attribute is present and has valid value then access request will be accepted, otherwise rejected.
-(Example: accept user request if access request contains attribute NAS-IP-Address= 192.168.88.1,192.168.88.2)
-
-**Structure of Attribute:** <pre>\<PREFIX\>\<ATTRIBUTE_NAME\>=\<values\></pre>
-
-- **PREFIX** = <pre>ACCEPT_</pre>
-- **ATTRIBUTE_NAME** attribute name from access-request
-- **VALUES** Comma-separated list of attribute values
-
-Example:
-[Role ACCEPT Attributes](#role-accept-attributes)
-
-### Assign Radius Attributes to Authorization Resource
-#### Change admin theme to "Radius"
-![radiusTheme](docs/radiusTheme.png)
-#### Enable Authorization on Radius Client
-![Authorization](docs/Authorization.png)
-#### [Create Resource](https://www.keycloak.org/docs/latest/authorization_services/#_resource_overview)
-![Authorization](docs/createResource.png)
-#### [Assign Attributes to Resource](https://www.keycloak.org/docs/latest/authorization_services/#resource-attributes)
-![assignAttributesToResource](docs/assignAttributesToResource.png)
-#### Create policy and permissions
-- [authorization policies](https://www.keycloak.org/docs/latest/authorization_services/#_policy_overview)
-![policies](docs/policies.png)
-- [authorization permissions](https://www.keycloak.org/docs/latest/authorization_services/#_permission_overview)
-![Permissions](docs/Permissions.png)
-#### Resource Conditional Attributes
-if conditional Attribute is present and has valid value then all other attributes will be applied.
-(Example: apply user attributes only if NAS-IP-Address= 192.168.88.1)
-
-**Structure of Attribute:** <pre>\<PREFIX\>\<ATTRIBUTE_NAME\>=\<values\></pre>
-
-- **PREFIX** = <pre>COND_</pre>
-- **ATTRIBUTE_NAME** attribute name from access-request
-- **VALUES** Comma-separated list of attribute values
-
-Example:
-[Role Conditional Attributes](#role-conditional-attributes)/README.md:1
-#### Resource REJECT Attributes
-if reject Attribute is present and has valid value then access request will be rejected.
-(Example: reject user request if access request contains attribute NAS-IP-Address= 192.168.88.1)
-
-**Structure of Attribute:** <pre>\<PREFIX\>\<ATTRIBUTE_NAME\>=\<values\></pre>
-
-- **PREFIX** = <pre>REJECT_</pre>
-- **ATTRIBUTE_NAME** attribute name from access-request
-- **VALUES** Comma-separated list of attribute values
-
-Example:
-[Role REJECT Attributes](#role-reject-attributes-example)
-#### Resource REJECT without condition
-If Reject Attribute is present then access request will be rejected.
-**Structure of Attribute:** ```REJECT_RADIUS=<ANY VALUE>```
-Example:
-<pre>REJECT_RADIUS = "true"</pre>
-
-#### Resource ACCEPT Attributes
-if accept Attribute is present and has valid value then access request will be accepted, otherwise rejected.
-(Example: accept user request if access request contains attribute NAS-IP-Address= 192.168.88.1,192.168.88.2)
-
-**Structure of Attribute:** <pre>\<PREFIX\>\<ATTRIBUTE_NAME\>=\<values\></pre>
-
-- **PREFIX** = <pre>ACCEPT_</pre>
-- **ATTRIBUTE_NAME** attribute name from access-request
-- **VALUES** Comma-separated list of attribute values
-
-Example:
-[Role ACCEPT Attributes](#role-accept-attributes-example)
-
-
-###  Hotspot Example (with Facebook login)
-
-[Hotspot Example (with Facebook login)](hotspot)
-
-### Example CoA Configuration
-[Radius Disconnect Message](keycloak-plugins/radius-disconnect-plugin)
-
-### Radius Proxy
-
-[Radius Proxy Module](keycloak-plugins/proxy-radius-plugin)
-
-### Keycloak Radius credentials
- - Setup Radius Credentials during first time login
-     1. set Action "Update Radius Password" (or send this event to user be email) ![updateRadiusPassword](./docs/updateRadiusPassword.png)
-     2. User sets his own Radius password ![RadiusUserPassword](./docs/RadiusUserPassword.png)
-
-
-### OTP Password
-
-1. enable OTP Password on Keycloak side. https://www.keycloak.org/docs/latest/server_admin/
-![impersonateUserExample3](./docs/impersonateUserExample3.png) ![impersonateUserExample4](./docs/impersonateUserExample4.png)
-2. password in request must contain the password concatenated with OTP token code .
-3. Structure Password in request:
-    -  PAP password: ```<Keycloak Password/RADIUS Password><OTP>```,
-       example: testPassword123456, where testPassword is password, 123456 is OTP
-    -  MSCHAPV2/CHAP: ```<RADIUS Password><OTP>```,
-       example: testPassword123456, where testPassword is password, 123456 is OTP
-    -  PAP password with _OTP without password_ (if config file contains
-       ```"otpWithoutPassword": [ "pap", ... ]```): ```<OTP>``` or ```<RADIUS Password/Keycloak Password/RADIUS Password><OTP>```,
-       example: 123456, where 123456 is OTP
-   -  MSCHAPV2/CHAP password with _OTP without password_ (if config file contains
-      ```"otpWithoutPassword": [ "chap", "mschapv2", ... ]```): ```<OTP>``` or ```<RADIUS Password><OTP>``` or ```<RADIUS Password>``` if no OTP token is registered,
-      example: 123456, where 123456 is OTP
-
-[OTP Password example](Examples/OTPPasswordJSExample)
-
-### WebAuthn Authentication
-[wiki page](https://github.com/vzakharchenko/keycloak-radius-plugin/wiki/WebAuthnRadius)
-
-## Add custom Radius Dictionary (example for Fortinet)
- - create dictionary Fortinet.dictionary:
 ```
-VENDOR		12356   Fortinet
+VENDOR		12356	Fortinet
 
-VENDORATTR	12356 Fortinet-Group-Name			1	string
-VENDORATTR	12356 Fortinet-Client-IP-Address		2	ipaddr
-VENDORATTR	12356 Fortinet-Vdom-Name			3	string
-VENDORATTR	12356 Fortinet-Client-IPv6-Address		4	octets
-VENDORATTR	12356 Fortinet-Interface-Name			5	string
-VENDORATTR	12356 Fortinet-Access-Profile			6	string
-```
- - run as docker container
-```
-  docker run -p 8090:8080 -e  -server -Xms64m -Xmx512m -XX:MetaspaceSize=96M -XX:MaxMetaspaceSize=256m -Djava.net.preferIPv4Stack=true -Djboss.modules.system.pkgs=org.jboss.byteman -Djava.awt.headless=true" -e KEYCLOAK_ADMIN=admin -e KEYCLOAK_ADMIN_PASSWORD=admin -e RADIUS_DICTIONARY=/opt/dictionary -v `pwd`/Fortinet.dictionary:/opt/dictionary   vassio/keycloak-radius-plugin
+VENDORATTR	12356	Fortinet-Group-Name		1	string
+VENDORATTR	12356	Fortinet-Access-Profile		6	string
 ```
 
-### Development
-[wiki page](https://github.com/vzakharchenko/keycloak-radius-plugin/wiki/Development)
+## Examples
+
+[Examples/](Examples/README.md) contains small Node.js applications with importable realms.
+They are demonstrations, not templates for production.
+
+## Development
+
+```bash
+cd keycloak
+./init.sh            # once per Keycloak version: download the Keycloak release
+./buildAndStart.sh   # quick build, assemble and start on http://localhost:8090
+./saveDb.sh          # keep the development database and configuration
+./buildAndStartDb.sh # rebuild and start with the saved database
+```
+
+The first start writes a `radius.config` with a random secret for clients on localhost.
+See [CLAUDE.md](CLAUDE.md) for the architecture.
+
+## Security
+
+RADIUS over UDP protects passwords with MD5 and one shared secret. Use long random secrets,
+keep RADIUS traffic on a management network, and prefer RadSec where the device supports it.
+The [hardening guide](docs/security/hardening.md) lists what to configure; the
+[threat model](docs/security/threat-model.md) lists what the plugin does and does not protect
+against.
+
+## License and credits
+
+Apache License 2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). Originally written by
+Vasyl Zakharchenko. The Cisco dictionary was contributed by
+[vbkunin](https://github.com/vbkunin).
