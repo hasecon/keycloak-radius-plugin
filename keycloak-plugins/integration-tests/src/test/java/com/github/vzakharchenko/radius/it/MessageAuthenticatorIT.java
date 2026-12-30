@@ -7,6 +7,9 @@ import com.github.vzakharchenko.radius.it.support.RadiusTestClient.Reply;
 import com.github.vzakharchenko.radius.it.support.RadiusTestPacket;
 import org.testng.annotations.Test;
 
+import java.util.Arrays;
+import java.util.List;
+
 import static com.github.vzakharchenko.radius.it.support.RadiusTestPacket.*;
 import static org.testng.Assert.*;
 
@@ -84,17 +87,47 @@ public class MessageAuthenticatorIT extends AbstractRadiusIT {
         assertTrue(output.contains("Received Access-Accept"), output);
     }
 
-    /** RFC 5080 section 2.2.2: a retransmission gets the same reply and is not handled twice. */
+    /** Long enough for the issue time in the Class attribute of a new login to differ. */
+    private static final long PAUSE_MILLIS = 2_100;
+
+    /**
+     * RFC 5080 section 2.2.2: a retransmission gets the same reply and is not handled twice.
+     * The copy leaves from the same socket two seconds later. A login that is handled again
+     * gets a Class attribute with a later time (see the next test), so only the reply from the
+     * duplicate cache is the same byte for byte.
+     */
     @Test
     public void retransmissionGetsTheSameReply() {
         RadiusTestClient client = env().authClient();
         RadiusTestPacket request = client.papRequest(ALICE, ALICE_PASSWORD);
         byte[] wire = client.encodeAccessRequest(request, MessageAuth.VALID);
+        List<Reply> replies = client.retransmit(wire, request.authenticator(), PAUSE_MILLIS);
+        Reply first = replies.get(0);
+        Reply second = replies.get(1);
+        assertNotNull(first, "no reply to the request");
+        assertNotNull(second, "no reply to the retransmission");
+        assertEquals(first.code(), ACCESS_ACCEPT);
+        assertEquals(second.packet().encode(), first.packet().encode(),
+                "the retransmission was handled as a new request");
+    }
+
+    /**
+     * The premise of the test above: the same bytes from another socket are a new request,
+     * and a new login does not get the same reply.
+     */
+    @Test
+    public void sameBytesFromAnotherPortAreANewRequest() throws InterruptedException {
+        RadiusTestClient client = env().authClient();
+        RadiusTestPacket request = client.papRequest(ALICE, ALICE_PASSWORD);
+        byte[] wire = client.encodeAccessRequest(request, MessageAuth.VALID);
         Reply first = client.sendRaw(wire, request.authenticator());
+        Thread.sleep(PAUSE_MILLIS);
         Reply second = client.sendRaw(wire, request.authenticator());
         assertNotNull(first);
         assertNotNull(second);
-        assertEquals(second.packet().encode(), first.packet().encode());
         assertEquals(second.code(), ACCESS_ACCEPT);
+        assertFalse(Arrays.equals(second.packet().encode(), first.packet().encode()),
+                "two separate logins got identical replies, so the retransmission test "
+                        + "can no longer tell a cached reply from a new one");
     }
 }

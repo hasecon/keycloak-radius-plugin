@@ -48,8 +48,12 @@ public class ProxyIT extends AbstractRadiusIT {
     /** 4.10: a role may name an upstream of radius.config, it cannot bring its own. */
     @Test
     public void addressAndSecretInARoleAreNoLongerUsed() {
+        // The upstream server knows liam and would accept him. A reject therefore means that
+        // Keycloak neither skipped the proxy nor used the address and secret of the role.
         assertEquals(login("liam").code(), ACCESS_REJECT,
-                "a role that still holds an address must not be skipped silently");
+                "a role that still holds an address must neither be skipped nor followed");
+        assertFalse(env().upstreamLogs().contains("User-Name = \"liam\""),
+                "the request went to the server that the role names");
     }
 
     @Test

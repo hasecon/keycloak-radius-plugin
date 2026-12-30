@@ -34,6 +34,7 @@ public final class RadiusIntegrationEnvironment {
     private final Network network = Network.newNetwork();
     private final KeycloakRadiusContainer keycloak;
     private final GenericContainer<?> upstream;
+    private final KeycloakAdmin admin;
 
     private RadiusIntegrationEnvironment() {
         upstream = new GenericContainer<>(DockerImageName.parse(property("it.freeradius.image")))
@@ -54,6 +55,8 @@ public final class RadiusIntegrationEnvironment {
         keycloak = new KeycloakRadiusContainer(property("it.keycloak.image"),
                 Path.of(property("it.providers.dir")), radiusConfig()).withNetwork(network);
         keycloak.start();
+        admin = new KeycloakAdmin(keycloak.baseUrl(), KeycloakRadiusContainer.ADMIN_USER,
+                KeycloakRadiusContainer.ADMIN_PASSWORD);
     }
 
     private String radiusConfig() {
@@ -106,9 +109,9 @@ public final class RadiusIntegrationEnvironment {
                 keycloak.getMappedPort(KeycloakRadiusContainer.RADSEC_PORT), identity);
     }
 
+    /** One admin client for the whole run: it keeps its connections and its token. */
     public KeycloakAdmin admin() {
-        return new KeycloakAdmin(keycloak.baseUrl(), KeycloakRadiusContainer.ADMIN_USER,
-                KeycloakRadiusContainer.ADMIN_PASSWORD);
+        return admin;
     }
 
     public String keycloakLogs() {

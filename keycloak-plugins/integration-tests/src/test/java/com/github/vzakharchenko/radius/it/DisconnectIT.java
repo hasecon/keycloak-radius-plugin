@@ -9,6 +9,7 @@ import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertTrue;
 
 /**
@@ -47,13 +48,25 @@ public class DisconnectIT extends AbstractRadiusIT {
         return ",Class=" + proof.group(1);
     }
 
-    private String awaitInKeycloakLog(String text, int seconds) throws InterruptedException {
+    private static final String REMOVED = "ended RADIUS sessions from the record";
+    private static final String CHECK_FAILED = "the check of RADIUS sessions failed";
+
+    private int inKeycloakLog(String text) {
         String log = env().keycloakLogs();
-        for (int i = 0; i < seconds && !log.contains(text); i++) {
-            Thread.sleep(1000);
-            log = env().keycloakLogs();
+        int count = 0;
+        for (int at = log.indexOf(text); at >= 0; at = log.indexOf(text, at + 1)) {
+            count++;
         }
-        return log;
+        return count;
+    }
+
+    /** @return true once the Keycloak log has the text more often than the given number */
+    private boolean awaitMoreInKeycloakLog(String text, int already, int seconds)
+            throws InterruptedException {
+        for (int i = 0; i < seconds && inKeycloakLog(text) <= already; i++) {
+            Thread.sleep(1000);
+        }
+        return inKeycloakLog(text) > already;
     }
 
     /** The part of the FreeRADIUS log that belongs to the Disconnect-Request of a session. */
@@ -65,7 +78,8 @@ public class DisconnectIT extends AbstractRadiusIT {
             int start = log.lastIndexOf("Received ", session);
             if (log.startsWith("Received Disconnect-Request", start)) {
                 int end = log.indexOf("Finished request", session);
-                return log.substring(start, end < 0 ? log.length() : end);
+                // without that line FreeRADIUS is still writing the block: look again later
+                return end < 0 ? null : log.substring(start, end);
             }
             session = log.indexOf("Acct-Session-Id = \"" + sessionId + "\"", session + 1);
         }
@@ -117,6 +131,7 @@ public class DisconnectIT extends AbstractRadiusIT {
     @Test
     public void minutelyCheckDisconnectsAndCleansUp() throws Exception {
         String sessionId = "sweep-" + UUID.randomUUID();
+        int failuresBefore = inKeycloakLog(CHECK_FAILED);
         String start = accounting(FRANK, "Start", sessionId,
                 radclientLoginClass(FRANK, "frank-Password-1"));
         assertTrue(start.contains("Received Accounting-Response"), start);
@@ -130,10 +145,14 @@ public class DisconnectIT extends AbstractRadiusIT {
                 + sessionId);
         assertTrue(request.contains("Sent Disconnect-ACK"), request);
 
-        String log = awaitInKeycloakLog("ended RADIUS sessions from the record", 90);
-        assertTrue(log.contains("ended RADIUS sessions from the record"),
-                "ended sessions were never removed from the record");
-        assertTrue(!log.contains("the check of RADIUS sessions failed"),
+        // The check that sent this request also removed what earlier tests left behind, but not
+        // this session: it ended less than the retention of one second ago. After a pause the
+        // next removal in the log can therefore only be this session.
+        Thread.sleep(3_000);
+        int removalsBefore = inKeycloakLog(REMOVED);
+        assertTrue(awaitMoreInKeycloakLog(REMOVED, removalsBefore, 90),
+                "the ended session was never removed from the record");
+        assertEquals(inKeycloakLog(CHECK_FAILED), failuresBefore,
                 "the minutely check reported a failure; see the Keycloak log");
     }
 }

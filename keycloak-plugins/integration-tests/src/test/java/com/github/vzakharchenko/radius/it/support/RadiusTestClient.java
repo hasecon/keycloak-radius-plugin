@@ -12,6 +12,7 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static com.github.vzakharchenko.radius.it.support.RadiusTestPacket.*;
@@ -102,6 +103,22 @@ public final class RadiusTestClient {
         return wire;
     }
 
+    /**
+     * @return an Accounting-Request that also carries a Message-Authenticator, as devices and
+     * proxies send it since BlastRADIUS: the HMAC over the packet with a zero authenticator,
+     * then the Request Authenticator over the result
+     */
+    public byte[] encodeSignedAccountingRequest(RadiusTestPacket request) {
+        RadiusTestPacket signed = new RadiusTestPacket(request.code(), request.identifier())
+                .authenticator(new byte[AUTHENTICATOR_LENGTH])
+                .add(MESSAGE_AUTHENTICATOR, new byte[BLOCK]);
+        request.attributes().forEach(a -> signed.add(a.type(), a.value()));
+        byte[] wire = signed.encode();
+        System.arraycopy(hmacMd5(wire), 0, wire, HEADER_LENGTH + 2, BLOCK);
+        System.arraycopy(md5(wire, secret), 0, wire, AUTHENTICATOR_OFFSET, AUTHENTICATOR_LENGTH);
+        return wire;
+    }
+
     /** Sends bytes as they are; for malformed-packet tests. */
     public Reply sendRaw(byte[] wire, byte[] requestAuthenticator) {
         return exchange(wire, requestAuthenticator);
@@ -125,9 +142,39 @@ public final class RadiusTestClient {
         return wire;
     }
 
+    /**
+     * Sends the same bytes twice from one socket, as a device does when it retransmits. The
+     * server recognises a retransmission by the address and port of the sender and the packet
+     * identifier, so a copy from another socket would be a new request.
+     *
+     * @return both replies; an element is null when that copy got no answer in time
+     */
+    public List<Reply> retransmit(byte[] wire, byte[] requestAuthenticator, long pauseMillis) {
+        try (DatagramSocket socket = new DatagramSocket()) {
+            socket.setSoTimeout(timeoutMillis);
+            Reply first = exchange(socket, wire, requestAuthenticator);
+            Thread.sleep(pauseMillis);
+            return Arrays.asList(first, exchange(socket, wire, requestAuthenticator));
+        } catch (IOException e) {
+            throw new IllegalStateException("RADIUS exchange with " + server + " failed", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
     private Reply exchange(byte[] wire, byte[] requestAuthenticator) {
         try (DatagramSocket socket = new DatagramSocket()) {
             socket.setSoTimeout(timeoutMillis);
+            return exchange(socket, wire, requestAuthenticator);
+        } catch (IOException e) {
+            throw new IllegalStateException("RADIUS exchange with " + server + " failed", e);
+        }
+    }
+
+    private Reply exchange(DatagramSocket socket, byte[] wire, byte[] requestAuthenticator)
+            throws IOException {
+        try {
             socket.send(new DatagramPacket(wire, wire.length, server));
             byte[] buffer = new byte[4096];
             DatagramPacket received = new DatagramPacket(buffer, buffer.length);
@@ -135,8 +182,6 @@ public final class RadiusTestClient {
             return verify(buffer, received.getLength(), requestAuthenticator);
         } catch (SocketTimeoutException e) {
             return null;
-        } catch (IOException e) {
-            throw new IllegalStateException("RADIUS exchange with " + server + " failed", e);
         }
     }
 

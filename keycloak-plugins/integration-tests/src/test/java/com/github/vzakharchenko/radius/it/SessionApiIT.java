@@ -1,5 +1,6 @@
 package com.github.vzakharchenko.radius.it;
 
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -176,5 +177,59 @@ public class SessionApiIT extends AbstractRadiusIT {
         assertEquals(response.statusCode(), 200, response.body());
         assertEquals(env().admin().sessionCount(REALM, ALICE), before - 1,
                 "the Keycloak session of the RADIUS session should be gone");
+    }
+
+    /**
+     * A realm exported from this version lists the two API roles of its RADIUS client. Such a
+     * file must import again, with each role once: a backup that cannot be restored is no
+     * backup.
+     */
+    @Test
+    public void realmWithTheApiRolesInItsFileCanBeImported() {
+        KeycloakAdmin admin = env().admin();
+        String realm = "imported-" + System.nanoTime();
+        ObjectMapper json = new ObjectMapper();
+        // disabled: the other tests must not see a third realm with a RADIUS client
+        ObjectNode representation = json.createObjectNode().put("realm", realm)
+                .put("enabled", false);
+        representation.putArray("clients").addObject()
+                .put("clientId", RADIUS_CLIENT).put("protocol", "radius-protocol");
+        ArrayNode roles = representation.putObject("roles").putObject("client")
+                .putArray(RADIUS_CLIENT);
+        // with ids, as an export writes them
+        roles.addObject().put("id", UUID.randomUUID().toString()).put("name", VIEW)
+                .put("description", "from the file");
+        roles.addObject().put("id", UUID.randomUUID().toString()).put("name", MANAGE)
+                .put("description", "from the file");
+        roles.addObject().put("id", UUID.randomUUID().toString())
+                .put("name", "a-role-of-the-operator");
+        admin.post("/realms", representation, 201);
+        try {
+            List<String> imported = admin.clientRoleNames(realm, RADIUS_CLIENT);
+            assertEquals(imported.stream().filter(VIEW::equals).count(), 1, "roles: " + imported);
+            assertEquals(imported.stream().filter(MANAGE::equals).count(), 1,
+                    "roles: " + imported);
+            assertTrue(imported.contains("a-role-of-the-operator"), "roles: " + imported);
+        } finally {
+            admin.delete("/realms/" + realm);
+        }
+    }
+
+    /** A file without the roles, as exported from version 1.x, gets them on import. */
+    @Test
+    public void realmWithoutTheApiRolesInItsFileGetsThem() {
+        KeycloakAdmin admin = env().admin();
+        String realm = "imported-" + System.nanoTime();
+        ObjectNode representation = new ObjectMapper().createObjectNode().put("realm", realm)
+                .put("enabled", false);
+        representation.putArray("clients").addObject()
+                .put("clientId", RADIUS_CLIENT).put("protocol", "radius-protocol");
+        admin.post("/realms", representation, 201);
+        try {
+            List<String> roles = admin.clientRoleNames(realm, RADIUS_CLIENT);
+            assertTrue(roles.contains(VIEW) && roles.contains(MANAGE), "roles: " + roles);
+        } finally {
+            admin.delete("/realms/" + realm);
+        }
     }
 }

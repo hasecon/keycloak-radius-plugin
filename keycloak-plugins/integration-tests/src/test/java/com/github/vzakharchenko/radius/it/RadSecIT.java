@@ -21,7 +21,6 @@ import static com.github.vzakharchenko.radius.it.support.RadiusTestPacket.ACCOUN
 import static com.github.vzakharchenko.radius.it.support.RadiusTestPacket.MESSAGE_AUTHENTICATOR;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertNotNull;
-import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertTrue;
 
 /**
@@ -65,19 +64,27 @@ public class RadSecIT extends AbstractRadiusIT {
 
     /** Connects as the listed device; waits for the connections of earlier tests to go. */
     private RadSecTestClient connect() throws IOException, InterruptedException {
-        for (int attempt = 0; ; attempt++) {
-            RadSecTestClient client = env().radSecClient(DEVICE);
-            byte[] probe = statusServer(client, 255);
-            client.send(probe);
-            if (client.receive(authenticatorOf(probe)) != null) {
-                return client;
+        IOException refusal = null;
+        for (int attempt = 0; attempt <= 20; attempt++) {
+            RadSecTestClient client = null;
+            try {
+                client = env().radSecClient(DEVICE);
+                byte[] probe = statusServer(client, 255);
+                client.send(probe);
+                if (client.receive(authenticatorOf(probe)) != null) {
+                    return client;
+                }
+            } catch (IOException e) {
+                // over the connection limit the server closes before the handshake; it counts
+                // a connection of an earlier test until it has seen that one close
+                refusal = e;
             }
-            client.close();
-            if (attempt == 20) {
-                throw new IOException("the listed device is not served over TLS");
+            if (client != null) {
+                client.close();
             }
             Thread.sleep(250);
         }
+        throw new IOException("the listed device is not served over TLS", refusal);
     }
 
     @Test
@@ -202,7 +209,10 @@ public class RadSecIT extends AbstractRadiusIT {
             request[2] = 0;
             request[3] = 3;
             client.send(request);
-            assertNull(client.receive());
+            // no answer is not enough: a server that drops the packet and keeps the
+            // connection is silent too
+            assertTrue(client.closedByServer(4_000),
+                    "the connection was still open after a malformed packet");
         }
     }
 
@@ -243,5 +253,37 @@ public class RadSecIT extends AbstractRadiusIT {
         assertTrue(served <= 4, served + " connections were served; the limit is 4");
         assertTrue(refused >= 3, "only " + refused + " of 7 connections were refused");
         connect().close();
+    }
+
+    /**
+     * Devices and proxies put a Message-Authenticator in accounting records too. It is
+     * computed over a zero authenticator; taking it for a forgery would close the connection
+     * on every record.
+     */
+    @Test
+    public void accountingWithMessageAuthenticatorOverTls() throws Exception {
+        String realm = RadiusIntegrationEnvironment.REALM;
+        try (RadSecTestClient client = connect()) {
+            byte[] login = login(client, ALICE, ALICE_PASSWORD);
+            client.send(login);
+            Reply accept = client.receive(authenticatorOf(login));
+            assertNotNull(accept, "no answer to the login over TLS");
+            assertEquals(accept.code(), ACCESS_ACCEPT);
+            String sessionId = "radsec-signed-" + UUID.randomUUID();
+            int before = env().admin().sessionCount(realm, ALICE);
+            for (int statusType : new int[]{1, 2}) {
+                RadiusTestPacket record = client.codec()
+                        .accountingRequest(ALICE, statusType, sessionId);
+                accept.packet().all(RadiusTestPacket.CLASS)
+                        .forEach(proof -> record.add(RadiusTestPacket.CLASS, proof.value()));
+                byte[] request = client.codec().encodeSignedAccountingRequest(record);
+                client.send(request);
+                Reply reply = client.receive(authenticatorOf(request));
+                assertNotNull(reply, "no answer to signed accounting record " + statusType);
+                assertEquals(reply.code(), ACCOUNTING_RESPONSE);
+                assertEquals(env().admin().sessionCount(realm, ALICE),
+                        statusType == 1 ? before + 1 : before);
+            }
+        }
     }
 }

@@ -17,8 +17,6 @@
     <!-- Override to test another Keycloak build, for example quay.io/keycloak/keycloak:nightly -->
     <it.keycloak.image>quay.io/keycloak/keycloak:${keycloak.version}</it.keycloak.image>
     <it.freeradius.image>freeradius/freeradius-server:3.2.11@sha256:41846934e7c38c17ac43be6a9e66413849a63d76d6457c1683822063f8392219</it.freeradius.image>
-    <!-- the plugin JARs are only listed to fix the build order and to copy them into the container -->
-    <mdep.analyze.skip>true</mdep.analyze.skip>
   </properties>
 
   <dependencies>
@@ -91,6 +89,21 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-dependency-plugin</artifactId>
         <executions>
+          <execution>
+            <id>dependencies--analyze-only</id>
+            <configuration>
+              <ignoredUnusedDeclaredDependencies combine.children="append">
+                <!-- the plugin JARs are listed to fix the build order and to copy them into the container -->
+                <ignoredUnusedDeclaredDependency>${project.groupId}:*:jar:*</ignoredUnusedDeclaredDependency>
+                <!-- the logging backend of Testcontainers, found at run time -->
+                <ignoredUnusedDeclaredDependency>org.slf4j:slf4j-simple:jar:*</ignoredUnusedDeclaredDependency>
+              </ignoredUnusedDeclaredDependencies>
+              <ignoredUsedUndeclaredDependencies>
+                <!-- part of the Testcontainers API (createContainerCmdModifier); its version must follow Testcontainers -->
+                <ignoredUsedUndeclaredDependency>com.github.docker-java:docker-java-api:jar:*</ignoredUsedUndeclaredDependency>
+              </ignoredUsedUndeclaredDependencies>
+            </configuration>
+          </execution>
           <execution>
             <id>copy-provider-jars</id>
             <goals>

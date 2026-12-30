@@ -13,16 +13,20 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 /** The few admin REST calls the tests need, without pulling in the Keycloak admin client. */
 public final class KeycloakAdmin {
 
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final long TOKEN_MARGIN_SECONDS = 20;
 
     private final HttpClient http = HttpClient.newHttpClient();
     private final String baseUrl;
     private final String user;
     private final String password;
+    private String token;
+    private long tokenExpiresAt;
 
     public KeycloakAdmin(String baseUrl, String user, String password) {
         this.baseUrl = baseUrl;
@@ -30,14 +34,21 @@ public final class KeycloakAdmin {
         this.password = password;
     }
 
-    private String token() {
-        String form = "grant_type=password&client_id=admin-cli&username=" + encode(user)
-                + "&password=" + encode(password);
-        HttpRequest request = HttpRequest.newBuilder(
-                        URI.create(baseUrl + "/realms/master/protocol/openid-connect/token"))
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.ofString(form)).build();
-        return parse(send(request, 200)).get("access_token").asText();
+    /** The admin token is reused until shortly before it expires. */
+    private synchronized String token() {
+        if (token == null || System.nanoTime() - tokenExpiresAt >= 0) {
+            String form = "grant_type=password&client_id=admin-cli&username=" + encode(user)
+                    + "&password=" + encode(password);
+            HttpRequest request = HttpRequest.newBuilder(
+                            URI.create(baseUrl + "/realms/master/protocol/openid-connect/token"))
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .POST(HttpRequest.BodyPublishers.ofString(form)).build();
+            JsonNode grant = parse(send(request, 200));
+            long seconds = Math.max(1, grant.path("expires_in").asLong(60) - TOKEN_MARGIN_SECONDS);
+            tokenExpiresAt = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
+            token = grant.get("access_token").asText();
+        }
+        return token;
     }
 
     public JsonNode get(String path) {
@@ -157,6 +168,13 @@ public final class KeycloakAdmin {
         ObjectNode body = (ObjectNode) get("/realms/" + realm);
         body.put("enabled", enabled);
         put("/realms/" + realm, body);
+    }
+
+    public void setUserEnabled(String realm, String username, boolean enabled) {
+        String path = "/realms/" + realm + "/users/" + userId(realm, username);
+        ObjectNode body = (ObjectNode) get(path);
+        body.put("enabled", enabled);
+        put(path, body);
     }
 
     public void setClientEnabled(String realm, String clientId, boolean enabled) {

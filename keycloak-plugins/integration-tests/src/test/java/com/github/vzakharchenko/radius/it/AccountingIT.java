@@ -1,5 +1,8 @@
 package com.github.vzakharchenko.radius.it;
 
+import com.github.vzakharchenko.radius.it.support.RadiusTestPacket;
+import java.util.Arrays;
+import com.github.vzakharchenko.radius.it.support.KeycloakAdmin;
 import com.github.vzakharchenko.radius.it.support.RadiusIntegrationEnvironment;
 import com.github.vzakharchenko.radius.it.support.RadiusTestClient.Reply;
 import org.testng.annotations.Test;
@@ -102,13 +105,52 @@ public class AccountingIT extends AbstractRadiusIT {
     @Test
     public void startForADisabledUserCreatesNoSession() {
         String realm = RadiusIntegrationEnvironment.REALM;
+        KeycloakAdmin admin = env().admin();
+        // The Start must be one that would otherwise create a session: it carries the proof
+        // of a login that the account made while it was still enabled.
+        admin.setUserEnabled(realm, BOB_DISABLED, true);
+        try {
+            List<byte[]> proof = classOfALogin(BOB_DISABLED, BOB_PASSWORD);
+            admin.setUserEnabled(realm, BOB_DISABLED, false);
+            env().accountingClient().sendAccountingRequest(accountingRecord(BOB_DISABLED, START,
+                    UUID.randomUUID().toString(), proof));
+            assertEquals(admin.sessionCount(realm, BOB_DISABLED), 0,
+                    "a disabled account must not get a Keycloak session through accounting");
+        } finally {
+            admin.setUserEnabled(realm, BOB_DISABLED, false);
+        }
+    }
+
+    /** The counterpart: without the proof of a login nobody gets a session. */
+    @Test
+    public void startForADisabledUserWithoutALoginCreatesNoSession() {
+        String realm = RadiusIntegrationEnvironment.REALM;
         account(BOB_DISABLED, START, UUID.randomUUID().toString());
-        assertEquals(env().admin().sessionCount(realm, BOB_DISABLED), 0,
-                "a disabled account must not get a Keycloak session through accounting");
+        assertEquals(env().admin().sessionCount(realm, BOB_DISABLED), 0);
     }
 
     @Test
     public void startForAnUnknownUserIsHarmless() {
         account("nobody-at-all", START, UUID.randomUUID().toString());
+    }
+
+    /** A Message-Authenticator in an accounting record is no reason to drop it. */
+    @Test
+    public void recordWithMessageAuthenticatorIsAccounted() {
+        String realm = RadiusIntegrationEnvironment.REALM;
+        String sessionId = "signed-" + UUID.randomUUID();
+        int before = env().admin().sessionCount(realm, ALICE);
+        for (int statusType : new int[]{START, STOP}) {
+            byte[] wire = env().accountingClient().encodeSignedAccountingRequest(
+                    accountingRecord(ALICE, statusType, sessionId,
+                            classOfALogin(ALICE, ALICE_PASSWORD)));
+            Reply reply = env().accountingClient().sendRaw(wire, Arrays.copyOfRange(wire,
+                    RadiusTestPacket.AUTHENTICATOR_OFFSET, RadiusTestPacket.AUTHENTICATOR_OFFSET
+                            + RadiusTestPacket.AUTHENTICATOR_LENGTH));
+            assertNotNull(reply, "no Accounting-Response to a signed record");
+            assertEquals(reply.code(), ACCOUNTING_RESPONSE);
+            assertEquals(env().admin().sessionCount(realm, ALICE),
+                    statusType == START ? before + 1 : before);
+        }
     }
 }
