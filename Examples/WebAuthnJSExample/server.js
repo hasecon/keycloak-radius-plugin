@@ -36,15 +36,15 @@ app.set('view engine', '.hbs');
 
 app.set('views', path.join(__dirname, 'views'));
 
-function tokenInfo(accessToken) {
-    const oneTimePassword = accessToken[accessToken.np];
-    const userName = accessToken[accessToken.n];
-    const realm = getRealmName(accessToken.iss);
+function tokenInfo(idToken) {
+    const oneTimePassword = idToken[idToken.np];
+    const userName = idToken[idToken.n];
+    const realm = getRealmName(idToken.iss);
     return {
         oneTimePassword,
         userName,
         realm,
-        exp: accessToken.exp,
+        exp: idToken.exp,
     }
 }
 
@@ -55,8 +55,8 @@ function getRealmName(url) {
 
 function renderUI(request, response, status) {
     // console.log("Access Token: "+JSON.parse(request.session['keycloak-token']).access_token);
-    const accessToken = request.kauth.grant.access_token.content;
-    const {oneTimePassword, userName, exp, realm} = tokenInfo(accessToken);
+    // since 2.0 the session password is in the ID token (and userinfo), never in the access token
+    const {oneTimePassword, userName, exp, realm} = tokenInfo(request.kauth.grant.id_token.content);
     response.render('home', {
         name: userName,
         password: oneTimePassword,

@@ -1,4 +1,5 @@
-version: '2'
+# DEMONSTRATION ONLY: an LDAP server with the password "admin" and a Keycloak in
+# development mode. Every port is bound to this machine only.
 services:
   openldap:
     image: osixia/openldap:1.5.0
@@ -37,41 +38,35 @@ services:
       - ./import.ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom/import.ldif
     command: --copy-service --loglevel debug
     ports:
-      - "389:389"
-      - "636:636"
+      - "127.0.0.1:389:389"
+      - "127.0.0.1:636:636"
    # domainname: "example.org" # important: same as hostname
     hostname: "example.org"
   phpldapadmin:
-    image: osixia/phpldapadmin:latest
+    image: osixia/phpldapadmin:0.9.0
     container_name: phpldapadmin
     environment:
       PHPLDAPADMIN_LDAP_HOSTS: "openldap"
       PHPLDAPADMIN_HTTPS: "false"
     ports:
-      - "8080:80"
+      - "127.0.0.1:8080:80"
     depends_on:
       - openldap
   keycloak:
-    image: vassio/keycloak-radius-plugin:latest
+    # built from this repository; see docker/Dockerfile
+    build:
+      context: ../..
+      dockerfile: docker/Dockerfile
+    command: ["start-dev", "--import-realm"]
     environment:
-      KEYCLOAK_IMPORT: /realm-example.json
-      KEYCLOAK_ADMIN: admin
-      KEYCLOAK_PASSWORD: admin
-      RADIUS_SHARED_SECRET: secret
-      RADIUS_UDP: 'true'
-      RADIUS_UDP_AUTH_PORT: 1812
-      RADIUS_UDP_ACCOUNT_PORT: 1813
-      RADIUS_RADSEC: 'false'
-      RADIUS_DICTIONARY: ''
-      RADIUS_RADSEC_PRIVATEKEY: /config/private.key
-      RADIUS_RADSEC_CERTIFICATE: /config/public.crt
-      RADIUS_COA: 'false'
-      RADIUS_COA_PORT: 3799
-      "keycloak.profile.feature.upload_scripts": enabled
+      # set both in a file named .env next to this file
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:?set it in .env}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?set it in .env}
     ports:
-      - "8090:8080" #  UI
-      - "8190:8190" #  DEBUG
-      - "1812:1812/udp" #  RADIUS
-      - "1813:1813/udp" #  RADIUS
+      - "127.0.0.1:8090:8080" #  UI
+      - "127.0.0.1:1812:1812/udp" #  RADIUS
+      - "127.0.0.1:1813:1813/udp" #  RADIUS
     volumes:
-      - ./realm-export.json:/realm-example.json
+      - ./realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+      # your own file; see Examples/README.md ("Running an example")
+      - ./radius.config:/opt/keycloak/radius-config/radius.config:ro

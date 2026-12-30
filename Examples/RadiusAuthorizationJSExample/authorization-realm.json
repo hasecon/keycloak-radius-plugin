@@ -49,9 +49,7 @@
         { "type" : "password",
           "value" : "testUser" }
       ],
-      "requiredActions": [
-        "UPDATE_RADIUS_PASSWORD"
-      ],
+      "requiredActions": [],
       "clientRoles": {
         "account": ["view-profile", "manage-account"]
       }
@@ -65,9 +63,7 @@
         { "type" : "password",
           "value" : "rejectUser" }
       ],
-      "requiredActions": [
-        "UPDATE_RADIUS_PASSWORD"
-      ],
+      "requiredActions": [],
       "realmRoles": [
         "offline_access",
         "uma_authorization",
@@ -86,9 +82,7 @@
         { "type" : "password",
           "value" : "acceptUser" }
       ],
-      "requiredActions": [
-        "UPDATE_RADIUS_PASSWORD"
-      ],
+      "requiredActions": [],
       "realmRoles": [
         "offline_access",
         "uma_authorization",
@@ -482,9 +476,7 @@
         { "type" : "password",
           "value" : "testUser" }
       ],
-      "requiredActions": [
-        "UPDATE_RADIUS_PASSWORD"
-      ],
+      "requiredActions": [],
       "clientRoles": {
         "account": ["view-profile", "manage-account"]
       }
