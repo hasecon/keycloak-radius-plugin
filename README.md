@@ -102,7 +102,9 @@ The server reads `radius.config` (JSON) once at start, from the first of:
 | `./config/radius.config` | relative to the working directory |
 
 Keycloak does not start when the file is missing or invalid; the log names the setting.
-The file holds secrets: make it readable by the Keycloak user only.
+The file holds secrets: make it readable by the Keycloak user only (`chmod 600`, or `640`
+with a group of its own). The log warns at start when every account can read the file, or
+when others than its owner can change it.
 
 ```json
 {
@@ -132,6 +134,7 @@ The file holds secrets: make it readable by the Keycloak user only.
 | `clients` | none | the devices that may talk to the UDP listener, see below |
 | `allowAnyClient` | `false` | trust every address that knows the top-level `sharedSecret`. Not recommended; without it a top-level `sharedSecret` alone is refused |
 | `otpWithoutPassword` | none | protocols (`pap`, `chap`, `mschapv2`) for which an OTP code alone is accepted, see [OTP](#otp) |
+| `requireBruteForceDetection` | `true` | refuse every RADIUS login in a realm that has brute force detection switched off, see [Brute force detection](#brute-force-detection) |
 | `externalDictionary` | none | path of an extra dictionary in FreeRADIUS format |
 | `credentialEncryptionKey` | none | Base64 of 32 random bytes, used to encrypt stored RADIUS passwords. The environment variable `RADIUS_CREDENTIAL_KEY` takes precedence. Required when a device allows CHAP or MSCHAPv2 |
 | `upstreams` | none | upstream servers for the [proxy](keycloak-plugins/proxy-radius-plugin/README.md) |
@@ -139,7 +142,9 @@ The file holds secrets: make it readable by the Keycloak user only.
 | `coa` | off | [Disconnect-Messages](keycloak-plugins/radius-disconnect-plugin/README.md) |
 
 `radiusIpAccess` and `otp` from 1.x are still read; `radiusIpAccess` logs a deprecation
-warning. Use `clients` and `otpWithoutPassword` instead.
+warning. Use `clients` and `otpWithoutPassword` instead. Devices admitted through
+`radiusIpAccess` or `allowAnyClient` are not bound to realms: they can authenticate against
+every realm.
 
 ### `clients`
 
@@ -150,11 +155,11 @@ A packet from an address that is not listed is dropped without an answer.
 | `name` | `client-<n>` | appears in logs; must be unique |
 | `addresses` | required | IP addresses or CIDR ranges (IPv4 and IPv6). An address may belong to one client only |
 | `sharedSecret` | required | at least 16 characters, not a well-known default or a placeholder |
-| `realms` | any realm | realms this device may authenticate against, spelled exactly as in Keycloak (case sensitive). The first one is used when the request names none |
+| `realms` | required | realms this device may authenticate against, spelled exactly as in Keycloak (case sensitive). The first one is used when the request names none. `["*"]` allows every realm, also the master realm and realms that are added later; the log warns about it at start |
 | `protocols` | `["PAP"]` | `PAP`, `CHAP`, `MSCHAPV2` |
 | `requireMessageAuthenticator` | `true` | drop Access-Requests without a valid Message-Authenticator. Switch off only for a device that cannot send it, on a trusted network |
 | `accounting` | `true` | accept Accounting-Requests from this device |
-| `accountingRequiresLogin` | `true` | an Accounting Start creates a Keycloak session only when it echoes the `Class` attribute of an Access-Accept from the last 5 minutes for the same user and device |
+| `accountingRequiresLogin` | `true` | an Accounting Start creates a Keycloak session only when it echoes the `Class` attribute of an Access-Accept from the last 5 minutes for the same user and device. One Access-Accept starts one session: a Start for another `Acct-Session-Id` with the same `Class` creates nothing |
 | `coaAddress` | source address | literal IP address that Disconnect-Messages for this device are sent to |
 
 ### Realm of a request
@@ -185,9 +190,26 @@ CHAP and MSCHAPv2 need a password the server can read back, so they cannot use t
 password. They are off unless a device lists them under `protocols`, and they need a
 `credentialEncryptionKey`.
 
-A login is rejected when the realm, the RADIUS client or the user is disabled, the user is
-temporarily locked out, has a pending required action (such as a temporary password), has an
-expired password, or has only a security key (WebAuthn) as second factor.
+A login is rejected when the realm, the RADIUS client or the user is disabled, the realm has
+no brute force detection, the user is locked out, has a pending required action (such as a
+temporary password), has an expired password, or has only a security key (WebAuthn) as
+second factor.
+
+A password that the account still has is enough for RADIUS, also when the browser flow of
+the realm is passwordless (passkeys): RADIUS does not run the browser flow. Remove the
+password credential of such users if RADIUS must not accept it, or bind the devices to a
+realm of their own.
+
+### Brute force detection
+
+RADIUS logins take part in the brute force detection of the realm (Realm settings, Security
+defenses): failed logins are counted and a locked account is refused. In a realm where it is
+switched off nothing limits the number of guesses, so every RADIUS login in such a realm is
+refused, and the login event says why. Switch brute force detection on for each realm that
+devices use.
+
+`"requireBruteForceDetection": false` at the top level of `radius.config` serves such realms
+anyway; the log warns at every start. Use it only when something else limits the attempts.
 
 ### RADIUS password
 
@@ -195,14 +217,22 @@ The required action "Update Radius Password" lets a user choose a separate RADIU
 for CHAP and MSCHAPv2. It is only offered when a device allows one of these protocols. The
 password follows the realm password policy, including expiry, and is stored encrypted
 (AES-256-GCM) with the `credentialEncryptionKey`. Keep the key outside the database and
-back it up: without it the stored RADIUS passwords are unusable.
+back it up: without it the stored RADIUS passwords are unusable. A RADIUS password that
+version 1.x stored readable is encrypted the first time it is used, as soon as a key is
+configured.
 
 ![RadiusUserPassword](docs/RadiusUserPassword.png)
 
 ### OTP
 
 When a user has an OTP credential, the code is appended to the password:
-`<password><code>`, for example `myPassword123456`. A code is accepted once.
+`<password><code>`, for example `myPassword123456`. A code is accepted once. A time-based
+code is accepted as in the browser: with the look around window of the realm's OTP policy
+(1 by default) also the code of one period earlier or later, for a token whose clock is off.
+
+A [session password](Examples/OneTimePasswordJSExample) is the exception: it is used without a
+code. The user got it in a session that was opened in the browser, where Keycloak asked for
+the second factor.
 
 `"otpWithoutPassword": ["pap"]` accepts the code alone. Because that is a single six-digit
 factor, it only works when the realm has brute force detection switched on and the RADIUS
@@ -258,7 +288,9 @@ The attributes of every resource the user is permitted to use are applied.
 Accounting Start creates a Keycloak user session and Accounting Stop removes it, so RADIUS
 sessions are visible in the admin console. With `accountingRequiresLogin` (the default) the
 device must echo the `Class` attribute it received in the Access-Accept, as RFC 2865
-requires. A failed accounting request is not acknowledged, so the device sends it again.
+requires; one Access-Accept starts one session. Only the device that started a session can
+update or stop it. A failed accounting request is not acknowledged, so the device sends it
+again.
 
 ## Custom dictionary
 

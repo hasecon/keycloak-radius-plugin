@@ -35,6 +35,23 @@ public class PapAuthenticationIT extends AbstractRadiusIT {
         assertEquals(replyMessage.text(), "staff member");
     }
 
+    /**
+     * A RADIUS password that version 1.x stored readable keeps working after the upgrade:
+     * at its first use, and again once that use has stored it encrypted (the test
+     * configuration has a key).
+     */
+    @Test
+    public void radiusPasswordStoredBy1xKeepsWorking() {
+        String user = "rita";
+        assertEquals(login(user, "rita-Radius-Password-1").code(), ACCESS_ACCEPT,
+                "first use, read as 1.x stored it");
+        assertEquals(login(user, "rita-Radius-Password-1").code(), ACCESS_ACCEPT,
+                "second use, read back from its encrypted form");
+        assertEquals(login(user, "rita-Radius-Password-2").code(), ACCESS_REJECT);
+        assertEquals(login(user, "rita-Password-1").code(), ACCESS_ACCEPT,
+                "the Keycloak password of the account");
+    }
+
     @Test
     public void wrongPasswordIsRejected() {
         assertEquals(login(ALICE, "not-the-password").code(), ACCESS_REJECT);

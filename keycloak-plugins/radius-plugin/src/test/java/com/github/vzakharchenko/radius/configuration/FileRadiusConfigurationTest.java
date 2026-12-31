@@ -131,6 +131,7 @@ public class FileRadiusConfigurationTest extends AbstractRadiusTest {
                 new com.github.vzakharchenko.radius.models.file.RadSecClientModel();
         device.setName("wlc");
         device.setSubjects(java.util.List.of("wlc.example.org"));
+        device.setRealms(java.util.List.of("my-realm"));
         radsec.getClients().add(device);
         radiusConfigModel.setRadsec(radsec);
         RadiusServerSettings radiusSettings = writeModelAndGetSettings();
@@ -307,12 +308,43 @@ public class FileRadiusConfigurationTest extends AbstractRadiusTest {
         writeModelAndGetSettings();
     }
 
+    /** A realm without brute force detection is refused, unless the file says otherwise. */
+    @Test
+    public void bruteForceDetectionIsRequiredUnlessSwitchedOff() throws IOException {
+        assertTrue(writeModelAndGetSettings().isRequireBruteForceDetection());
+        radiusConfigModel.setRequireBruteForceDetection(false);
+        assertFalse(writeModelAndGetSettings().isRequireBruteForceDetection());
+    }
+
+    private static boolean reported(java.nio.file.Path file, String mode) throws IOException {
+        java.nio.file.Files.setPosixFilePermissions(file,
+                java.nio.file.attribute.PosixFilePermissions.fromString(mode));
+        return FileRadiusConfiguration.warnAboutPermissions(file);
+    }
+
+    /** The file holds the shared secrets; one that every account can read is reported. */
+    @Test
+    public void configurationThatOthersCanReadOrChangeIsReported() throws IOException {
+        java.nio.file.Path file = java.nio.file.Files.createTempFile("radius", ".config");
+        try {
+            assertFalse(reported(file, "rw-------"));
+            assertFalse(reported(file, "rw-r-----"), "a group of its own may read it");
+            assertTrue(reported(file, "rw-r--r--"));
+            assertTrue(reported(file, "rw-rw----"));
+            assertTrue(reported(file, "rw-----w-"));
+        } finally {
+            java.nio.file.Files.deleteIfExists(file);
+        }
+        assertFalse(FileRadiusConfiguration.warnAboutPermissions(file), "no file, no report");
+    }
+
     private RadiusClientModel legacyProtocolClient() {
         RadiusClientModel client = new RadiusClientModel();
         client.setName("old-switch");
         client.setAddresses(List.of("192.0.2.50"));
         client.setSharedSecret("old-switch-Secret-8901");
         client.setProtocols(List.of("PAP", "MSCHAPV2"));
+        client.setRealms(List.of("my-realm"));
         return client;
     }
 

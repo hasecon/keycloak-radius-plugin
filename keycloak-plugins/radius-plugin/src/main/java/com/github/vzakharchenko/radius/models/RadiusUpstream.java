@@ -2,6 +2,10 @@ package com.github.vzakharchenko.radius.models;
 
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * A RADIUS server that requests are forwarded to. It is defined by the administrator of the
@@ -16,6 +20,7 @@ public final class RadiusUpstream {
     private final int accountingPort;
     private final String secret;
     private final boolean requireMessageAuthenticator;
+    private final Set<String> replyAttributes;
 
     private RadiusUpstream(Builder builder) {
         this.name = builder.name;
@@ -24,6 +29,7 @@ public final class RadiusUpstream {
         this.accountingPort = builder.accountingPort;
         this.secret = builder.secret;
         this.requireMessageAuthenticator = builder.requireMessageAuthenticator;
+        this.replyAttributes = builder.replyAttributes;
     }
 
     public static Builder builder(String name, InetAddress address) {
@@ -53,6 +59,24 @@ public final class RadiusUpstream {
         return requireMessageAuthenticator;
     }
 
+    /**
+     * @return true if the answers of this server are passed on whole; false if only the
+     * attributes listed under "replyAttributes" are
+     */
+    public boolean passesEveryReplyAttribute() {
+        return replyAttributes == null;
+    }
+
+    /**
+     * @param attributeName the name of an attribute as the dictionary has it, or null for an
+     *                      attribute the dictionary does not know
+     * @return true if that attribute of an Access-Accept of this server may reach the device
+     */
+    public boolean allowsReplyAttribute(String attributeName) {
+        return replyAttributes == null || attributeName != null
+                && replyAttributes.contains(attributeName.toLowerCase(Locale.ROOT));
+    }
+
     @Override
     public boolean equals(Object other) {
         return other instanceof RadiusUpstream && ((RadiusUpstream) other).name.equals(name);
@@ -76,6 +100,7 @@ public final class RadiusUpstream {
         private int accountingPort = 1813;
         private String secret;
         private boolean requireMessageAuthenticator = true;
+        private Set<String> replyAttributes;
 
         private Builder(String name, InetAddress address) {
             this.name = name;
@@ -100,6 +125,23 @@ public final class RadiusUpstream {
         public Builder requireMessageAuthenticator(boolean value) {
             this.requireMessageAuthenticator = value;
             return this;
+        }
+
+        /**
+         * @param names the attributes of an Access-Accept that are passed on to the device;
+         *              null passes on all of them, an empty collection none
+         */
+        public Builder replyAttributes(Collection<String> names) {
+            if (names != null) {
+                this.replyAttributes = lowerCase(names);
+            }
+            return this;
+        }
+
+        private static Set<String> lowerCase(Collection<String> names) {
+            Set<String> lower = HashSet.newHashSet(names.size());
+            names.forEach(value -> lower.add(value.trim().toLowerCase(Locale.ROOT)));
+            return Set.copyOf(lower);
         }
 
         public RadiusUpstream build() {

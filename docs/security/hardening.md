@@ -25,14 +25,19 @@ guide lists the choices that remain yours. Items marked **must** close a real at
   phrase.
 - Keep `addresses` as narrow as possible; avoid large ranges and never use `0.0.0.0/0`
   outside a test.
-- Bind every device to its `realms`.
+- Bind every device to its `realms`. The setting is required; `["*"]` (every realm, also the
+  master realm and realms that are added later) is for a test or development machine.
 - Leave `allowAnyClient` off.
 - Leave `requireMessageAuthenticator` on. For a device that cannot send the attribute:
   update its firmware, or move it to RadSec. Switching the requirement off re-opens
   BlastRADIUS for that device.
 - Leave `accountingRequiresLogin` on unless a device demonstrably does not echo `Class`.
+  With it, one login starts one session.
 - The file contains secrets: owner the Keycloak user, mode `0600` (or a read-only secret
-  mount). Keep it out of version control and out of images.
+  mount; `0640` with a group that only Keycloak is in). Keep it out of version control and
+  out of images. The log warns at start when every account can read the file or when
+  others than its owner can change it; it does not stop the start, because a container
+  platform may mount the file with other rights than it has on a server.
 - Changes need a restart. After a restart, read the start-up warnings: they list every
   client with a weakened setting.
 
@@ -64,8 +69,15 @@ guide lists the choices that remain yours. Items marked **must** close a real at
 ## 5. Keycloak realm
 
 - **Must:** switch on brute force detection (Realm settings > Security defenses). Without it
-  RADIUS logins can be guessed without limit. Prefer temporary lockout with increasing wait
-  times; permanent lockout lets an attacker disable accounts.
+  RADIUS logins could be guessed without limit, so the plugin refuses every login in such a
+  realm. Prefer temporary lockout with increasing wait times; permanent lockout lets an
+  attacker disable accounts. Leave `requireBruteForceDetection` on.
+- A user of a realm with a passwordless browser flow can still log in over RADIUS with a
+  password that the account has: RADIUS does not run the browser flow. Remove the password
+  credential of such users, or do not bind devices to that realm.
+- A session password (from a login in the browser) is accepted without an OTP code: the
+  second factor was asked in the browser. Leave the feature off (no session password mapper
+  on the client) where that is not wanted.
 - Set a password policy (length first; a deny list) for the realm. It also applies to RADIUS
   passwords.
 - Require OTP for users who log in to network equipment or VPN. `otpWithoutPassword` makes a
@@ -87,6 +99,9 @@ guide lists the choices that remain yours. Items marked **must** close a real at
   not grant), and the log names it.
 - Remember that a user inherits from parent groups.
 - Define proxy upstreams by literal IP address, with their own secret.
+- Give every upstream `replyAttributes`: the attributes of its Access-Accept that may reach
+  the device. Without the list an upstream can add any attribute, for example an
+  administrator group; an empty list lets it only accept or reject.
 
 ## 7. Keycloak and the host
 
@@ -120,13 +135,14 @@ Older `radclient` versions send no Message-Authenticator unless you add
 ## Checklist
 
 - [ ] RADIUS ports reachable from the devices only
-- [ ] One client and one generated secret per device; realms bound
+- [ ] One client and one generated secret per device; realms bound, no `"*"`
 - [ ] No client with `requireMessageAuthenticator: false`, or each one documented
 - [ ] PAP only, or the legacy protocols limited to named devices with the key in a secret store
 - [ ] RadSec with a private CA where devices support it
-- [ ] Brute force detection on in every realm with a RADIUS client
+- [ ] Brute force detection on in every realm with a RADIUS client; `requireBruteForceDetection` not switched off
+- [ ] `replyAttributes` set for every proxy upstream
 - [ ] Events saved or forwarded; alerts on dropped packets and lockouts
-- [ ] `radius.config` and key files readable by Keycloak only; backed up
+- [ ] `radius.config` and key files readable by Keycloak only (no start-up warning about its permissions); backed up
 - [ ] Plugin and Keycloak versions match; update process agreed
 - [ ] Residual risks from the [threat model](threat-model.md#residual-risks) recorded in your
       own risk register

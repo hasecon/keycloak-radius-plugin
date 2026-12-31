@@ -23,6 +23,7 @@ public class RadiusConfigModel {
     private List<RadiusUpstreamModel> upstreams = Collections.emptyList();
     private boolean useUdpRadius;
     private String credentialEncryptionKey;
+    private boolean requireBruteForceDetection = true;
 
     public String getSharedSecret() {
         return sharedSecret;
@@ -137,6 +138,14 @@ public class RadiusConfigModel {
 
     public void setExternalDictionary(String externalDictionary) {
         this.externalDictionary = externalDictionary;
+    }
+
+    public boolean isRequireBruteForceDetection() {
+        return requireBruteForceDetection;
+    }
+
+    public void setRequireBruteForceDetection(boolean requireBruteForceDetection) {
+        this.requireBruteForceDetection = requireBruteForceDetection;
     }
 
     public String getCredentialEncryptionKey() {

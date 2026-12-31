@@ -105,6 +105,42 @@
       ]
     },
     {
+      "username": "olga",
+      "enabled": true,
+      "firstName": "Olga",
+      "lastName": "Example",
+      "email": "olga@example.test",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "olga-Password-1",
+          "temporary": false
+        },
+        {
+          "type": "otp",
+          "userLabel": "integration test",
+          "secretData": "{\"value\": \"it-totp-ahead-secret-01234\"}",
+          "credentialData": "{\"subType\": \"totp\", \"digits\": 6, \"counter\": 0, \"period\": 30, \"algorithm\": \"HmacSHA1\"}"
+        }
+      ]
+    },
+    {
+      "username": "ruth",
+      "enabled": true,
+      "firstName": "Ruth",
+      "lastName": "Example",
+      "email": "ruth@example.test",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "ruth-Password-1",
+          "temporary": false
+        }
+      ]
+    },
+    {
       "username": "oscar",
       "enabled": true,
       "firstName": "Oscar",

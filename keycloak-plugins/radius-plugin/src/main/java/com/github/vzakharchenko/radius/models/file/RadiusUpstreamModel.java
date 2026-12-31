@@ -1,5 +1,7 @@
 package com.github.vzakharchenko.radius.models.file;
 
+import java.util.List;
+
 /**
  * One entry of "upstreams" in radius.config: a RADIUS server that requests are forwarded to.
  */
@@ -10,6 +12,7 @@ public class RadiusUpstreamModel {
     private int accountingPort = 1813;
     private String sharedSecret;
     private boolean requireMessageAuthenticator = true;
+    private List<String> replyAttributes;
 
     public String getName() {
         return name;
@@ -57,5 +60,17 @@ public class RadiusUpstreamModel {
 
     public void setRequireMessageAuthenticator(boolean requireMessageAuthenticator) {
         this.requireMessageAuthenticator = requireMessageAuthenticator;
+    }
+
+    /**
+     * @return the names of the attributes of an Access-Accept of this server that are passed
+     * on to the device, or null (the default) to pass on all of them
+     */
+    public List<String> getReplyAttributes() {
+        return replyAttributes;
+    }
+
+    public void setReplyAttributes(List<String> replyAttributes) {
+        this.replyAttributes = replyAttributes;
     }
 }

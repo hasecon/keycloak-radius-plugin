@@ -74,7 +74,10 @@ public class AuthRequestInitialization implements IAuthRequestInitialization {
 
     private static String refusalReason(KeycloakSession session, RealmModel realm,
                                         UserModel user) {
-        String refusal = RadiusLibraryUtils.loginRefusalReason(user);
+        String refusal = LoginAttempts.detectionGap(realm);
+        if (refusal == null) {
+            refusal = RadiusLibraryUtils.loginRefusalReason(user);
+        }
         if (refusal == null && PasswordExpiry.keycloakPasswordExpired(realm, user)) {
             refusal = "password has expired";
         }

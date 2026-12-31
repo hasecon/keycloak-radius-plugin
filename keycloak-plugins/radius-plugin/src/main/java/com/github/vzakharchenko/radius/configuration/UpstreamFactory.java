@@ -57,7 +57,17 @@ public final class UpstreamFactory {
                 .accountingPort(port(owner, "accountingPort", model.getAccountingPort()))
                 .secret(model.getSharedSecret())
                 .requireMessageAuthenticator(model.isRequireMessageAuthenticator())
+                .replyAttributes(replyAttributes(owner, model.getReplyAttributes()))
                 .build();
+    }
+
+    /** Left out: every attribute, as before. Listed: only those, and an empty list none. */
+    private static List<String> replyAttributes(String owner, List<String> names) {
+        if (names != null && names.stream().anyMatch(name -> name == null || name.isBlank())) {
+            throw new IllegalStateException(PREFIX + owner + ": \"replyAttributes\" lists "
+                    + "an empty attribute name");
+        }
+        return names;
     }
 
     private static InetAddress address(String owner, String value) {

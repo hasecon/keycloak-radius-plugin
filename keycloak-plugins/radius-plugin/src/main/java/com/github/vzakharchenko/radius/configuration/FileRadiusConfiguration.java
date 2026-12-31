@@ -16,6 +16,8 @@ import java.time.format.DateTimeParseException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Locale;
 import java.util.Set;
 
@@ -44,13 +46,13 @@ public class FileRadiusConfiguration implements IRadiusConfiguration {
     @Override
     public RadiusServerSettings getRadiusSettings() {
         if (radiusSettings == null) {
-            File file = new File(configPath(), "radius.config");
-            if (!file.exists()) {
-                throw new IllegalStateException(file.getAbsolutePath() + " does not exist");
+            Path file = configPath().toPath().resolve("radius.config");
+            if (!Files.exists(file)) {
+                throw new IllegalStateException(file.toAbsolutePath() + " does not exist");
             }
+            warnAboutPermissions(file);
 
-            try (InputStream fileInputStream = Files.newInputStream(Path
-                    .of(file.toURI()))) {
+            try (InputStream fileInputStream = Files.newInputStream(file)) {
                 RadiusConfigModel configModel = JsonSerialization
                         .readValue(fileInputStream, RadiusConfigModel.class);
                 radiusSettings = transform(configModel);
@@ -59,6 +61,31 @@ public class FileRadiusConfiguration implements IRadiusConfiguration {
             }
         }
         return radiusSettings;
+    }
+
+    /**
+     * The file holds the shared secrets, and whoever can change it decides which devices are
+     * trusted. A file that every account can read, or that others than its owner can write,
+     * is reported; where the file system has no such permissions nothing is checked.
+     */
+    /* default */ static boolean warnAboutPermissions(Path file) {
+        try {
+            Set<PosixFilePermission> permissions = Files.getPosixFilePermissions(file);
+            boolean open = permissions.contains(PosixFilePermission.OTHERS_READ)
+                    || permissions.contains(PosixFilePermission.OTHERS_WRITE)
+                    || permissions.contains(PosixFilePermission.GROUP_WRITE);
+            if (open) {
+                LOGGER.warnf("%s holds the shared secrets and has the permissions %s: every "
+                        + "account can read it, or others than its owner can change it. Give "
+                        + "it to the account Keycloak runs as, with mode 600 (or 640 for a "
+                        + "group of its own).", file.toAbsolutePath(),
+                        PosixFilePermissions.toString(permissions));
+            }
+            return open;
+        } catch (UnsupportedOperationException | IOException e) {
+            LOGGER.debug("the permissions of radius.config cannot be read", e);
+            return false;
+        }
     }
 
     // use for testing only
@@ -98,7 +125,7 @@ public class FileRadiusConfiguration implements IRadiusConfiguration {
         radiusServerSettings.setExternalDictionary(configModel.getExternalDictionary());
 
         transformOtpWithoutPassword(configModel, radiusServerSettings);
-
+        bruteForceDetection(configModel, radiusServerSettings);
         radiusServerSettings.setNasClients(NasClientFactory.create(configModel));
         radiusServerSettings.setUpstreams(UpstreamFactory.create(configModel));
         radiusServerSettings.setRadSecSettings(RadSecFactory.create(configModel.getRadsec(),
@@ -112,6 +139,16 @@ public class FileRadiusConfiguration implements IRadiusConfiguration {
                     + "List the devices that may connect under \"clients\".");
         }
         return radiusServerSettings;
+    }
+
+    private static void bruteForceDetection(RadiusConfigModel configModel,
+                                            RadiusServerSettings settings) {
+        settings.setRequireBruteForceDetection(configModel.isRequireBruteForceDetection());
+        if (!configModel.isRequireBruteForceDetection()) {
+            LOGGER.warn("radius.config: \"requireBruteForceDetection\" is off. In a realm "
+                    + "without brute force detection, passwords and one-time codes can be "
+                    + "guessed over RADIUS without limit.");
+        }
     }
 
     /**

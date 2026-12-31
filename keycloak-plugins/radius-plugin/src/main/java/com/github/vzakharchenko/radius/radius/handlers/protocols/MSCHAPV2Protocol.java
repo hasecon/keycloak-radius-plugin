@@ -61,16 +61,20 @@ public class MSCHAPV2Protocol extends AbstractAuthProtocol {
     private void initMSCHAPV2Protocol(RadiusAttribute msChapChallengeAttribute,
                                       RadiusAttribute msChap2ResponseAttribute
     ) {
-        this.msChap2Response = msChap2ResponseAttribute.getValue();
-        this.msChapChallenge = msChapChallengeAttribute.getValue();
-        if (msChapChallenge == null) {
-            LOGGER.warn("CHAP challenge is null");
-        } else if (msChap2Response == null) {
-            LOGGER.warn("CHAP password must be 17 bytes");
-        } else {
-            msCHAPV2PeerChallenge();
-            msCHAPV2Password();
+        byte[] response = msChap2ResponseAttribute.getValue();
+        byte[] challenge = msChapChallengeAttribute.getValue();
+        if (challenge == null || challenge.length != MSCHAPHelper.CHALLENGE_LENGTH
+                || response == null || response.length != MSCHAPHelper.RESPONSE_LENGTH) {
+            // without both values the password check answers "wrong"
+            LOGGER.warnf("MSCHAPv2 needs an MS-CHAP-Challenge of %d bytes and an "
+                            + "MS-CHAP2-Response of %d bytes; the request is refused",
+                    MSCHAPHelper.CHALLENGE_LENGTH, MSCHAPHelper.RESPONSE_LENGTH);
+            return;
         }
+        this.msChap2Response = response;
+        this.msChapChallenge = challenge;
+        msCHAPV2PeerChallenge();
+        msCHAPV2Password();
     }
 
     private boolean verifyMSChapV2Password(String plaintext) {

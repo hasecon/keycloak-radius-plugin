@@ -133,13 +133,28 @@ public final class RadiusHelper {
             return null;
         }
         try {
-            return RadiusCredentialModel.createFromCredentialModel(stored)
+            String password = RadiusCredentialModel.createFromCredentialModel(stored)
                     .getSecret().getPassword();
+            sealPasswordOf1x(userModel, stored);
+            return password;
         } catch (IllegalStateException e) {
             // fail closed: without the password there is nothing to compare with
             LOGGER.error("the RADIUS password of " + userModel.getUsername()
                     + " cannot be used: " + e.getMessage());
             return null;
+        }
+    }
+
+    /**
+     * Version 1.x stored the RADIUS password readable. With a key configured it is encrypted
+     * the first time it is read, so the readable value does not stay in the database until
+     * the user happens to set a new password.
+     */
+    private static void sealPasswordOf1x(UserModel userModel, CredentialModel stored) {
+        if (RadiusCredentialModel.sealStored(stored)) {
+            userModel.credentialManager().updateStoredCredential(stored);
+            LOGGER.debugf("the RADIUS password of %s, stored readable by version 1.x, is "
+                    + "now stored encrypted", userModel.getUsername());
         }
     }
 

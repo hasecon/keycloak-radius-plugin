@@ -27,12 +27,21 @@ protected. Measures, following the recommendations published with the vulnerabil
 |---|---|---|
 | Servers require Message-Authenticator in Access-Requests | default for every client (`requireMessageAuthenticator`); a request without it, or with a wrong one, is dropped | IT |
 | Servers send Message-Authenticator as the first attribute of every Access-Accept, Access-Reject and Access-Challenge | done in the datagram guard for every reply, independent of the RADIUS library | IT (checked with `radclient`) |
-| Clients require Message-Authenticator in replies | the plugin as a client (proxy, Disconnect-Request) rejects replies without a valid one, unless switched off per upstream | IT, unit |
+| Clients require Message-Authenticator in replies | the plugin as a client of an upstream server rejects an answer to an Access-Request without a valid one, unless switched off for that upstream. A Message-Authenticator that is present must always be valid. See below for Disconnect-Requests | IT, unit |
 | Proxies add Message-Authenticator to forwarded requests | proxied and CoA requests are signed | IT |
 | Prefer TLS transport | RadSec with mutual TLS | IT |
 
 A client with `"requireMessageAuthenticator": false` remains open to the attack; the log
 warns at every start.
+
+Answers to a Disconnect-Request (Disconnect-ACK and Disconnect-NAK) are accepted without
+Message-Authenticator: RFC 5176 leaves the attribute optional there and many devices do not
+send it. Every such answer must carry the correct Response Authenticator (MD5 over the answer,
+the Request Authenticator and the shared secret), and a Message-Authenticator that is present
+must be valid; anything else is ignored and the request is repeated. The attack above does not
+apply to these packets: it turns an Access-Reject into an Access-Accept. What remains is the
+general weakness of MD5 with a shared secret (residual risk R1); the answer only decides
+whether Keycloak considers the session on the device as ended.
 
 ## Where the checks live
 

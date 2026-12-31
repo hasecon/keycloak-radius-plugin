@@ -11,10 +11,13 @@ Everything below is a breaking change unless it says otherwise.
 1. Upgrade Keycloak to the version in the release tag (`v2.0.0-<keycloak version>`).
 2. Rewrite `radius.config` ([step 1](#1-rewrite-radiusconfig)). Keycloak does not start with
    a 1.x file.
-3. Check your devices for Message-Authenticator support ([step 2](#2-message-authenticator)).
-4. Check the attribute rules on roles and groups ([step 4](#4-attributes-and-rules)): group
+3. Switch on brute force detection in every realm that RADIUS devices use
+   ([step 3](#3-logins-that-are-now-rejected)). Without it every RADIUS login in that realm
+   is refused.
+4. Check your devices for Message-Authenticator support ([step 2](#2-message-authenticator)).
+5. Check the attribute rules on roles and groups ([step 4](#4-attributes-and-rules)): group
    inheritance changed direction.
-5. Test on a copy of the database first. The disconnect plugin changes its table when
+6. Test on a copy of the database first. The disconnect plugin changes its table when
    Keycloak starts; take a database backup.
 
 If something is refused, the Keycloak log says which setting or rule caused it.
@@ -39,7 +42,7 @@ If something is refused, the Keycloak log says which setting or rule caused it.
 | top-level `sharedSecret` trusted every address | refused. List the devices under `clients`, or set `"allowAnyClient": true` to keep the old behaviour (not recommended) |
 | `radiusIpAccess` | still read, with a deprecation warning. Move the entries to `clients` |
 | any secret | at least 16 characters; `secret`, `radsec`, `testing123` and similar defaults, and placeholders such as `changeme`, are refused |
-| the request chose the realm | a device can only use the realms listed for it; the first one is its default. Realm names are compared exactly, including upper and lower case |
+| the request chose the realm | a device can only use the realms listed for it; the first one is its default. Realm names are compared exactly, including upper and lower case. `realms` is required: Keycloak does not start with a client that has none. `"realms": ["*"]` allows every realm, as 1.x did, with a warning in the log |
 | packets from unknown addresses were answered | dropped without an answer |
 | PAP, CHAP and MSCHAPv2 everywhere | PAP only. Allow others per device: `"protocols": ["PAP", "MSCHAPV2"]` |
 
@@ -55,9 +58,11 @@ openssl rand -base64 32    # -> "credentialEncryptionKey", or the variable RADIU
 ```
 
 - Keycloak does not start when a device allows CHAP or MSCHAPv2 and no key is set.
-- RADIUS passwords stored by 1.x (plain text in the credential table) stay usable until the
-  user sets a new one, which is then encrypted. To get rid of the plain text values, give the
-  users the required action "Update Radius Password".
+- RADIUS passwords stored by 1.x (plain text in the credential table) stay usable. With a
+  key configured, such a password is encrypted the first time its user logs in over RADIUS.
+  Passwords of users who do not log in stay as they are: to get rid of those plain text
+  values too, give these users the required action "Update Radius Password", or remove the
+  credential. Without a key (PAP only) nothing is rewritten.
 - Back the key up outside the database. Without it the stored RADIUS passwords are lost and
   users must set them again.
 - The action "Update Radius Password" is only registered when a device allows CHAP or
@@ -89,6 +94,11 @@ off.
 A RADIUS login is rejected when:
 
 - the realm or the RADIUS client in Keycloak is disabled (1.x only checked the user);
+- the realm has brute force detection switched off (Realm settings, Security defenses).
+  Without it Keycloak neither counts failed RADIUS logins nor locks an account, so a
+  password could be guessed without limit. The login event names the cause. To serve such
+  a realm anyway, set `"requireBruteForceDetection": false` at the top level of
+  `radius.config`; the log warns at every start;
 - the user is locked out by Keycloak's brute force detection. Failed RADIUS logins count
   towards the lockout, and the address in the event is the real sender address, no longer the
   `NAS-IP-Address` from the packet;
@@ -125,6 +135,10 @@ arbitrary: the first realm of the device is used, or the request is refused.
 
 - An upstream Access-Reject, a timeout or a reply without a valid Message-Authenticator now
   gives Access-Reject. In 1.x the upstream answer was discarded and the user was accepted.
+- When both accept, the attributes of the upstream Access-Accept are added to those of
+  Keycloak (1.x discarded them). To limit what an upstream may add, list the attribute names
+  for it: `"replyAttributes": ["Session-Timeout"]`. Without the setting everything is passed
+  on; an empty list passes on nothing. Not a breaking change.
 - Upstream servers move to `radius.config`:
   ```json
   "upstreams": [
@@ -143,11 +157,19 @@ arbitrary: the first realm of the device is used, or the request is refused.
 
 ## 6. Accounting
 
-- An Access-Accept carries a 28-byte `Class` attribute. An Accounting Start only creates a
+- An Access-Accept carries a 36-byte `Class` attribute. An Accounting Start only creates a
   Keycloak session when it echoes that attribute within 5 minutes, from the same device and
   for the same user. Devices do this by default (RFC 2865). For a device that does not, set
   `"accountingRequiresLogin": false` on that client; any user name it reports then creates a
   session, as in 1.x.
+- One Access-Accept starts one session. A Start for another `Acct-Session-Id` with the same
+  `Class` creates no session; a repeated Start for the same `Acct-Session-Id` is harmless.
+  A device that opens several accounting sessions after one login (uncommon) needs
+  `"accountingRequiresLogin": false`.
+- A session is updated and stopped only by the device that started it: a record of another
+  device with the same user and `Acct-Session-Id` changes nothing. The device is recognised
+  by its `name` in `radius.config`; renaming a client leaves its open sessions to end by
+  the session timeouts of the realm.
 - A failed accounting request is not acknowledged; the device will retry.
 - Accounting for a disabled realm, client or user is ignored.
 
@@ -159,8 +181,9 @@ arbitrary: the first realm of the device is used, or the request is refused.
   removed.
 - 1.x recorded the device of a session under its reverse DNS name. Sessions that are still
   open are rewritten once, at the first check after the upgrade: the name is looked up, and
-  when the address belongs to a device under `clients` the record gets that address and
-  client. Other open sessions of 1.x cannot be disconnected; the log says how many.
+  when `clients` names exactly that address for a device (an address that only lies inside a
+  listed range does not count) the record gets that address and client. Other open sessions
+  of 1.x cannot be disconnected; the log says how many.
 - A Disconnect-Request is sent once, to the address the accounting came from or to the
   `coaAddress` of the client. The `NAS-IP-Address` in the packet is no longer used as
   destination, and reverse DNS is not consulted. Requests are sent by four threads; when

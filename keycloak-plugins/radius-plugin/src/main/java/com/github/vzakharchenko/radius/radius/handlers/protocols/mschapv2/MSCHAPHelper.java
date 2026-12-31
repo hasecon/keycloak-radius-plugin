@@ -17,6 +17,10 @@ import static com.github.vzakharchenko.radius.radius.handlers.protocols.mschapv2
 
 public final class MSCHAPHelper {
 
+    /** MS-CHAP-Challenge of MSCHAPv2 (RFC 2548 section 2.3.1 with RFC 2759). */
+    public static final int CHALLENGE_LENGTH = 16;
+    /** MS-CHAP2-Response: ident, flags, peer challenge, reserved, response (RFC 2548 2.3.2). */
+    public static final int RESPONSE_LENGTH = 50;
     private static final int AUTH_VECTOR_LENGTH = 16;
     private static final int MAX_STRING_LENGTH = 254;
     public static final int ROOM_MAX = 253;
@@ -311,6 +315,10 @@ public final class MSCHAPHelper {
                                          byte[] password,
                                          byte[] challenge,
                                          byte[] response) throws NoSuchAlgorithmException {
+        if (challenge == null || challenge.length != CHALLENGE_LENGTH
+                || response == null || response.length != RESPONSE_LENGTH) {
+            return false;
+        }
         byte[] peerChallenge = new byte[16];
         byte[] sentNtResponse = new byte[24];
 

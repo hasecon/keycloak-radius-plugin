@@ -13,23 +13,26 @@ import java.util.*;
 public class TotpPassword implements IOTPPassword {
 
 
+    /**
+     * The codes Keycloak accepts at this moment: the one of the current period and those of
+     * as many periods before and after it as the OTP policy of the realm allows, like
+     * {@code TimeBasedOTP.validateTOTP}. An authenticator whose clock runs a little fast is
+     * then treated over RADIUS as in the browser.
+     */
     public List<String> getTOTPs(TimeBasedOTP timeBasedOTP,
                                  OTPCredentialData credentialData,
-                                 byte[] secret, int lookAheadWindow) {
-        List<String> passwords = new ArrayList<>(lookAheadWindow);
+                                 byte[] secret, int lookAroundWindow) {
+        List<String> passwords = new ArrayList<>(2 * lookAroundWindow + 1);
         long currentInterval = new OtpClock(credentialData.getPeriod()).getCurrentInterval();
-        for (int i = lookAheadWindow; i >= 0; --i) {
+        for (long delta = -lookAroundWindow; delta <= lookAroundWindow; delta++) {
             StringBuilder steps = new StringBuilder(Long
-                    .toHexString(currentInterval - i).toUpperCase(Locale.US));
+                    .toHexString(currentInterval + delta).toUpperCase(Locale.US));
             while (steps.length() < 16) {
                 steps.insert(0, "0");
             }
-            String candidate = timeBasedOTP.generateOTP(secret, steps.toString(),
-                    credentialData.getDigits(), credentialData.getAlgorithm());
-            passwords.add(candidate);
-
+            passwords.add(timeBasedOTP.generateOTP(secret, steps.toString(),
+                    credentialData.getDigits(), credentialData.getAlgorithm()));
         }
-
         return passwords;
     }
 

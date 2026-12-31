@@ -23,9 +23,9 @@ import java.util.function.Function;
  * radius.config. The open records of 1.x are rewritten once after the upgrade, so those
  * sessions can still be told apart by device and still be ended.
  *
- * <p>The name is looked up in DNS again, outside a transaction. An answer is only used if it
- * is the address of a configured client; the Disconnect-Request for the session is signed
- * with the secret of that client.
+ * <p>The name is looked up in DNS again, outside a transaction. An answer is only used if
+ * radius.config names exactly that address for a client (not a range that contains it); the
+ * Disconnect-Request for the session is signed with the secret of that client.
  */
 public final class LegacyRecords {
 
@@ -104,15 +104,24 @@ public final class LegacyRecords {
         }
     }
 
+    /** Looks a name up; DNS in production. */
+    /* default */ @FunctionalInterface interface NameService {
+        InetAddress[] addressesOf(String hostName) throws UnknownHostException;
+    }
+
+    private static Device lookUp(String hostName) {
+        return lookUp(hostName, InetAddress::getAllByName);
+    }
+
     /**
      * @return the configured client behind the name, or null (kept in the map as "unknown")
      */
-    private static Device lookUp(String hostName) {
+    /* default */ static Device lookUp(String hostName, NameService names) {
         try {
-            for (InetAddress address : InetAddress.getAllByName(hostName)) {
+            for (InetAddress address : names.addressesOf(hostName)) {
                 NasClient client = RadiusConfigHelper.getConfig().getRadiusSettings()
                         .findNasClient(address);
-                if (client != null) {
+                if (client != null && namesExactly(client, address)) {
                     return new Device(address.getHostAddress(), client.getName());
                 }
             }
@@ -121,5 +130,15 @@ public final class LegacyRecords {
                     LogText.safe(hostName));
         }
         return null;
+    }
+
+    /**
+     * An answer of DNS is not proof of who the device is. It is used only when radius.config
+     * names that one address for a client; an address that merely lies in a range of a client
+     * could be any host of that network, which would then receive the Disconnect-Request.
+     */
+    private static boolean namesExactly(NasClient client, InetAddress address) {
+        return client.getAddresses().stream()
+                .anyMatch(range -> range.isSingleAddress() && range.contains(address));
     }
 }

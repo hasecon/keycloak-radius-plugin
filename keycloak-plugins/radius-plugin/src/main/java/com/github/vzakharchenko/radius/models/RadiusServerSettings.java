@@ -26,6 +26,7 @@ public class RadiusServerSettings {
     private CoASettings coASettings;
     private List<NasClient> nasClients = List.of();
     private Map<String, RadiusUpstream> upstreams = Map.of();
+    private boolean requireBruteForceDetection = true;
 
     public int getAuthPort() {
         return authPort;
@@ -157,6 +158,18 @@ public class RadiusServerSettings {
                 .filter(client -> client.allowsProtocol(ProtocolType.CHAP)
                         || client.allowsProtocol(ProtocolType.MSCHAPV2))
                 .map(NasClient::getName).findFirst();
+    }
+
+    /**
+     * @return true (the default) if a RADIUS login is refused in a realm that does not lock
+     * accounts after failed attempts
+     */
+    public boolean isRequireBruteForceDetection() {
+        return requireBruteForceDetection;
+    }
+
+    public void setRequireBruteForceDetection(boolean requireBruteForceDetection) {
+        this.requireBruteForceDetection = requireBruteForceDetection;
     }
 
     /** @return the key that encrypts stored RADIUS passwords, or null if none is configured */

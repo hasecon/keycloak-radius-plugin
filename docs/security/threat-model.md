@@ -59,7 +59,7 @@ flowchart LR
 |---|---|---|---|
 | S | A1 sends requests as a NAS | Packets from addresses outside `clients` are dropped without an answer. A known address still needs the secret: the Message-Authenticator is verified on raw bytes before any other work | K4, H10 |
 | S | A2 forges an Access-Accept from a Reject (BlastRADIUS, CVE-2024-3596) | Message-Authenticator required on requests and placed first in every reply | K4 |
-| S | A4 authenticates users of a realm it should not serve | A device is bound to its `realms`; another realm in the request is refused | H10 |
+| S | A4 authenticates users of a realm it should not serve | A device is bound to its `realms`; another realm in the request is refused. The setting is required; every realm (`"*"`) has to be asked for and is reported at start | H10 |
 | T | A2 modifies a request or reply | HMAC-MD5 over the whole packet (requests), Response Authenticator and Message-Authenticator (replies) | K4 |
 | R | A NAS spoofs `NAS-IP-Address` to mislead the audit trail | Events record the real socket address | (medium) |
 | I | A2 reads the password | PAP hides it only with MD5 and the shared secret. **Residual risk R1** | |
@@ -67,7 +67,7 @@ flowchart LR
 | D | A1 floods the port | Unlisted senders are dropped after a table lookup; work happens on a bounded pool with a bounded queue, and a request that waited too long is dropped; duplicates are answered from a cache; warnings about dropped packets are capped per minute | H8 |
 | D | An upstream server does not answer and holds every request thread | At most half of the threads wait for upstream servers, and half of those for one upstream; beyond that the request is rejected without asking | H8, H11 |
 | D | A3 locks out other users by guessing their passwords | Keycloak's lockout applies as configured for the realm. **Residual risk R5** | K3 |
-| E | A3 guesses passwords or OTP codes | Keycloak brute force detection is consulted and fed; OTP codes are single use; OTP without password needs lockout | K3, K8, H5 |
+| E | A3 guesses passwords or OTP codes | Keycloak brute force detection is consulted and fed, and a realm without it is not served (unless `requireBruteForceDetection` is switched off); OTP codes are single use, and a login that needed a code is refused when that code cannot be used up; OTP without password needs lockout | K3, K8, H5 |
 | E | A3 bypasses a restriction through a rule that fails open | Rules fail closed; reject rules are evaluated first | H2, H3, H4 |
 | E | A3 inherits rights of a subgroup | Inheritance goes from parent groups to members only | K2 |
 | E | A disabled or half-enrolled account logs in | Disabled realm, client and user, pending required actions, expired passwords and security-key-only accounts are refused | H1, H6 |
@@ -98,15 +98,16 @@ flowchart LR
 |---|---|---|---|
 | E | The upstream rejects but the user is accepted | Accept only if Keycloak and the upstream both accept; timeout and invalid replies reject | K1 |
 | S | A2 forges the upstream's reply | Reply must carry a valid Message-Authenticator and match a pending request | K4, H11 |
+| E | A compromised or misconfigured upstream server hands out rights (an administrator group, a VLAN) in its Access-Accept | Optional `replyAttributes` per upstream lists the attributes that may reach the device; without it every attribute is passed on. **Residual risk R11** | (review) |
 | E, I | A5 points the proxy at a server of their own, or reads the upstream secret | Upstreams (address and secret) are in `radius.config`; realm data only names one | (phase 4.10) |
 
 ### 6. Disconnect-Messages
 
 | STRIDE | Threat | Measure | Finding |
 |---|---|---|---|
-| S, I | A4 makes Keycloak send signed packets to a host of its choice | Destination is the authenticated source address or the configured `coaAddress`, never `NAS-IP-Address` or DNS. One exception: open sessions recorded by 1.x hold a DNS name, which is looked up once after the upgrade and only used when the address belongs to a configured client | H16 |
+| S, I | A4 makes Keycloak send signed packets to a host of its choice | Destination is the authenticated source address or the configured `coaAddress`, never `NAS-IP-Address` or DNS. One exception: open sessions recorded by 1.x hold a DNS name, which is looked up once after the upgrade and only used when `clients` names exactly that address for a device (an address inside a listed range is not enough). The answer to a Disconnect-Request is authenticated by its Response Authenticator; Message-Authenticator is optional there (RFC 5176) | H16 |
 | D | Devices that do not answer Disconnect-Requests hold Keycloak's threads | Requests are sent by a small pool of their own with a bounded queue, one at a time per session; in a cluster one node checks the sessions | (medium) |
-| T | A4 ends sessions of another device, or creates sessions for arbitrary users | A device can only end its own sessions; an Accounting Start needs the proof of a recent login by that user through that device | (medium) |
+| T | A4 ends sessions of another device, or creates sessions for arbitrary users | A device can only end its own sessions; an Accounting Start needs the proof of a recent login by that user through that device, and one proof starts one session. An accounting record only updates or ends a session that the same device started | (medium) |
 | I | Shared secrets in the session table | Column removed | H15 |
 
 ### 7. REST API
@@ -141,6 +142,8 @@ own risk register.
 | R8 | A compromised NAS can try passwords for the users of its realms, and sees the passwords users type | A NAS is trusted for its realms | Bind devices to realms; lockout limits guessing; use RadSec certificates per device |
 | R9 | The plugin runs inside Keycloak with full access to it. A flaw in the plugin is a flaw in the identity provider | By design of Keycloak extensions | Keep it updated; expose the RADIUS ports only to the devices |
 | R10 | Three Node.js examples use `keycloak-connect`, which brings in `elliptic`: a known vulnerability of low severity and no fix | Upstream package | Demonstration only; never deploy them |
+| R11 | Without `replyAttributes` an upstream RADIUS server can add any attribute to an Access-Accept of a user it is asked about | The default passes everything on, as devices with an existing proxy set-up expect | Set `replyAttributes` for every upstream |
+| R12 | A session password is accepted without an OTP code, and a remaining password credential works over RADIUS in a realm whose browser flow is passwordless | RADIUS runs next to the browser flows (R4); the session password comes from a browser login that asked for the second factor | Do not hand out session passwords where that is not wanted; remove password credentials of passwordless users |
 
 ## Out of scope
 

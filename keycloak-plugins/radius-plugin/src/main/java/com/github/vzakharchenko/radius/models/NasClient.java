@@ -19,6 +19,9 @@ import java.util.stream.Collectors;
  */
 public final class NasClient {
 
+    /** In "realms" of radius.config: this client may authenticate against every realm. */
+    public static final String ANY_REALM = "*";
+
     private static final String SESSION_ATTRIBUTE = "RADIUS_NAS_CLIENT";
 
     private final String name;
@@ -66,7 +69,8 @@ public final class NasClient {
     }
 
     /**
-     * @return the realms this client may authenticate against; empty means any realm
+     * @return the realms this client may authenticate against; {@link #ANY_REALM} stands for
+     * every realm, and a client without realms may use none
      */
     public Set<String> getRealms() {
         return Set.copyOf(realms);
@@ -77,15 +81,25 @@ public final class NasClient {
      *                  sensitive, here as in Keycloak
      */
     public boolean allowsRealm(String realmName) {
-        return realms.isEmpty() || realmName != null && realms.contains(realmName);
+        return realmName != null
+                && (realms.contains(ANY_REALM) || realms.contains(realmName));
+    }
+
+    /**
+     * @return true if the client is not bound to realms: it was configured with
+     * {@link #ANY_REALM}
+     */
+    public boolean allowsAnyRealm() {
+        return realms.contains(ANY_REALM);
     }
 
     /**
      * @return the realm to use when a request names none: the first one listed for this client,
-     * or null if the client is not bound to realms
+     * or null if it lists no realm by name
      */
     public String defaultRealm() {
-        return realms.isEmpty() ? null : realms.iterator().next();
+        return realms.stream().filter(realm -> !ANY_REALM.equals(realm)).findFirst()
+                .orElse(null);
     }
 
     public Set<ProtocolType> getProtocols() {

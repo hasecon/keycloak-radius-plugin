@@ -226,6 +226,49 @@ public class RadiusExchangeTest {
         assertNotEquals(RadiusWire.authenticator(sent), new byte[16]);
     }
 
+    private static byte[] disconnectRequest() {
+        return packet(RadiusWire.DISCONNECT_REQUEST, new byte[16], userName());
+    }
+
+    /**
+     * RFC 5176 leaves Message-Authenticator optional in a Disconnect-ACK and NAK, and many
+     * devices do not send it. Such an answer is taken, whatever the caller asked for: it is
+     * authenticated by its Response Authenticator, and the attack that Message-Authenticator
+     * stops (CVE-2024-3596) concerns the answers to an Access-Request.
+     */
+    @Test
+    public void disconnectAnswerWithoutMessageAuthenticatorIsTaken() {
+        responder = request -> plainAnswer(request, 41, SECRET);
+        assertEquals(RadiusWire.code(exchange(disconnectRequest(), true)), 41);
+        responder = request -> plainAnswer(request, 42, SECRET);
+        assertEquals(RadiusWire.code(exchange(disconnectRequest(), false)), 42);
+    }
+
+    /** Without the secret of the device nobody can acknowledge a Disconnect-Request. */
+    @Test
+    public void disconnectAnswerWithAWrongResponseAuthenticatorIsIgnored() {
+        responder = request -> plainAnswer(request, 41,
+                "another-secret".getBytes(StandardCharsets.UTF_8));
+        assertEquals(exchange(disconnectRequest(), false).length, 0);
+        responder = request -> packet(41, new byte[16]);
+        assertEquals(exchange(disconnectRequest(), false).length, 0);
+    }
+
+    /** A Message-Authenticator that is present must be right, also in a Disconnect-ACK. */
+    @Test
+    public void disconnectAnswerWithAForgedMessageAuthenticatorIsIgnored() {
+        byte[] other = "another-secret".getBytes(StandardCharsets.UTF_8);
+        responder = request -> {
+            byte[] forged = MessageAuthenticator.signResponse(packet(41, new byte[16]),
+                    RadiusWire.authenticator(request), other);
+            return RadiusWire.withAuthenticator(forged, RadiusDigests.responseAuthenticator(
+                    forged, RadiusWire.authenticator(request), SECRET));
+        };
+        assertEquals(exchange(disconnectRequest(), false).length, 0);
+        responder = request -> signedAnswer(request, 41, SECRET);
+        assertEquals(RadiusWire.code(exchange(disconnectRequest(), true)), 41);
+    }
+
     @Test(expectedExceptions = IllegalArgumentException.class)
     public void aReplyCannotBeSentAsARequest() {
         RadiusExchange.sign(packet(RadiusWire.ACCESS_ACCEPT, new byte[16]), SECRET);

@@ -13,6 +13,7 @@ import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertNotNull;
 import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertTrue;
+import static org.testng.Assert.expectThrows;
 
 public class UpstreamFactoryTest {
 
@@ -62,6 +63,31 @@ public class UpstreamFactoryTest {
         assertEquals(upstream.authEndpoint().getPort(), 11812);
         assertEquals(upstream.accountingEndpoint().getPort(), 11813);
         assertFalse(upstream.isRequireMessageAuthenticator());
+    }
+
+    /** Optional: which attributes of an Access-Accept of the upstream reach the device. */
+    @Test
+    public void replyAttributesLimitWhatAnUpstreamMayAdd() {
+        RadiusUpstreamModel model = model("campus", "192.0.2.50");
+        RadiusUpstream all = create(model).getFirst();
+        assertTrue(all.passesEveryReplyAttribute());
+        assertTrue(all.allowsReplyAttribute("Filter-Id"));
+        assertTrue(all.allowsReplyAttribute(null), "also what the dictionary does not know");
+
+        model.setReplyAttributes(List.of("Session-Timeout", " framed-ip-address "));
+        RadiusUpstream some = create(model).getFirst();
+        assertFalse(some.passesEveryReplyAttribute());
+        assertTrue(some.allowsReplyAttribute("session-timeout"));
+        assertTrue(some.allowsReplyAttribute("Framed-IP-Address"));
+        assertFalse(some.allowsReplyAttribute("Filter-Id"));
+        assertFalse(some.allowsReplyAttribute(null));
+
+        model.setReplyAttributes(List.of());
+        assertFalse(create(model).getFirst().allowsReplyAttribute("Session-Timeout"));
+
+        model.setReplyAttributes(List.of("Session-Timeout", " "));
+        assertTrue(expectThrows(IllegalStateException.class, () -> create(model))
+                .getMessage().contains("\"replyAttributes\""));
     }
 
     @Test(expectedExceptions = IllegalStateException.class,

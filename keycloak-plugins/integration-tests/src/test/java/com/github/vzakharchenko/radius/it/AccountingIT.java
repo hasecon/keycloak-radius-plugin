@@ -56,7 +56,38 @@ public class AccountingIT extends AbstractRadiusIT {
     public void accessAcceptCarriesTheProofOfTheLogin() {
         List<byte[]> first = classOfALogin(ALICE, ALICE_PASSWORD);
         assertEquals(first.size(), 1);
-        assertEquals(first.getFirst().length, 28);
+        assertEquals(first.getFirst().length, 36);
+        assertFalse(Arrays.equals(first.getFirst(),
+                classOfALogin(ALICE, ALICE_PASSWORD).getFirst()), "every login has its own");
+    }
+
+    /**
+     * One login, one session. A device that keeps the Class attribute of one Access-Accept
+     * cannot start a second session with it, under another Acct-Session-Id.
+     */
+    @Test
+    public void proofOfOneLoginStartsOneSession() {
+        String realm = RadiusIntegrationEnvironment.REALM;
+        String first = UUID.randomUUID().toString();
+        String second = UUID.randomUUID().toString();
+        int before = env().admin().sessionCount(realm, ALICE);
+        List<byte[]> proof = classOfALogin(ALICE, ALICE_PASSWORD);
+        try {
+            account(ALICE, START, first, proof);
+            assertEquals(env().admin().sessionCount(realm, ALICE), before + 1);
+
+            account(ALICE, START, second, proof);
+            assertEquals(env().admin().sessionCount(realm, ALICE), before + 1,
+                    "the proof of one login started a second session");
+
+            // the device repeats the Start of the session it has: nothing changes
+            account(ALICE, START, first, proof);
+            assertEquals(env().admin().sessionCount(realm, ALICE), before + 1);
+        } finally {
+            account(STOP, first);
+            account(STOP, second);
+        }
+        assertEquals(env().admin().sessionCount(realm, ALICE), before);
     }
 
     /** A device cannot create a session for a user who did not log in through it. */

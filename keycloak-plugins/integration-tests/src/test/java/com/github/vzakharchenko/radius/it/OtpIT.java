@@ -81,6 +81,25 @@ public class OtpIT extends AbstractRadiusIT {
         }
     }
 
+    /**
+     * Keycloak accepts the code of one period later with a look ahead window of 1 (the
+     * default): the clock of a phone may run ahead. RADIUS must not be stricter than the
+     * browser. This user has a token of her own, because a code works once.
+     */
+    @Test
+    public void codeOfATokenWhoseClockRunsAheadIsAccepted() {
+        String user = "olga";
+        String secret = "it-totp-ahead-secret-01234";
+        try {
+            assertEquals(login(user, OtpCodes.totp(secret, 1)), ACCESS_ACCEPT,
+                    "the code of the next period");
+            assertEquals(login(user, OtpCodes.totp(secret, 3)), ACCESS_REJECT,
+                    "a code from far ahead is outside the window");
+        } finally {
+            unlock(user);
+        }
+    }
+
     @Test
     public void hotpCounterMovesOn() {
         setOtpPolicyType("hotp");

@@ -51,7 +51,7 @@ public final class NasClientFactory {
         return NasClient.builder(name)
                 .addresses(addresses(owner, model.getAddresses()))
                 .secret(model.getSharedSecret())
-                .realms(model.getRealms() == null ? List.of() : model.getRealms())
+                .realms(realms(owner, model.getRealms()))
                 .protocols(protocols(owner, model.getProtocols()))
                 .requireMessageAuthenticator(model.isRequireMessageAuthenticator())
                 .accounting(model.isAccounting())
@@ -62,11 +62,12 @@ public final class NasClientFactory {
 
     private static NasClient fromLegacy(RadiusAccessModel access) {
         String owner = "radiusIpAccess entry \"" + access.getIp() + '"';
-        LOGGER.warnf("%s\"radiusIpAccess\" is deprecated, move %s to \"clients\"", PREFIX, owner);
+        LOGGER.warnf("%s\"radiusIpAccess\" is deprecated and is not bound to realms; move %s "
+                + "to \"clients\"", PREFIX, owner);
         SecretPolicy.check(owner, access.getSharedSecret());
         return NasClient.builder("radiusIpAccess-" + access.getIp())
                 .addresses(addresses(owner, List.of(String.valueOf(access.getIp()))))
-                .secret(access.getSharedSecret()).build();
+                .secret(access.getSharedSecret()).realms(List.of(NasClient.ANY_REALM)).build();
     }
 
     private static void addAnyClient(RadiusConfigModel config, List<NasClient> clients) {
@@ -80,7 +81,8 @@ public final class NasClientFactory {
                     PREFIX);
             clients.add(NasClient.builder(ANY_CLIENT)
                     .addresses(List.of(CidrRange.parse("0.0.0.0/0"), CidrRange.parse("::/0")))
-                    .secret(config.getSharedSecret()).build());
+                    .secret(config.getSharedSecret())
+                    .realms(List.of(NasClient.ANY_REALM)).build());
         } else if (hasGlobalSecret && clients.isEmpty()) {
             throw new IllegalStateException(PREFIX + "the top-level \"sharedSecret\" no longer "
                     + "admits every address. List the RADIUS devices under \"clients\", or set "
@@ -104,6 +106,27 @@ public final class NasClientFactory {
             }
         }
         return ranges;
+    }
+
+    /**
+     * A device is bound to the realms it serves. Leaving the list out used to mean "every
+     * realm", also the realms that are added later and the master realm; that now has to be
+     * written down as {@link NasClient#ANY_REALM}.
+     */
+    /* default */ static List<String> realms(String owner, Collection<String> values) {
+        if (values == null || values.isEmpty()) {
+            throw new IllegalStateException(PREFIX + owner + " has no \"realms\". List the "
+                    + "realms this device may authenticate against, or use [\"*\"] to allow "
+                    + "every realm of this Keycloak.");
+        }
+        List<String> realms = new ArrayList<>(values.size());
+        for (String value : values) {
+            if (value == null || value.isBlank()) {
+                throw new IllegalStateException(PREFIX + owner + " lists an empty realm name");
+            }
+            realms.add(value.trim());
+        }
+        return realms;
     }
 
     /* default */ static List<ProtocolType> protocols(String owner, Iterable<String> values) {
@@ -154,6 +177,7 @@ public final class NasClientFactory {
     }
 
     private static void warnAboutWeakSettings(NasClient client) {
+        warnAboutAnyRealm(client);
         if (!client.isRequireMessageAuthenticator()) {
             LOGGER.warnf("%sclient \"%s\" does not require Message-Authenticator and is open "
                     + "to the BlastRADIUS attack (CVE-2024-3596)", PREFIX, client.getName());
@@ -163,6 +187,14 @@ public final class NasClientFactory {
             LOGGER.warnf("%sclient \"%s\" allows a legacy protocol (CHAP or MSCHAPv2), which "
                     + "needs a recoverable RADIUS password for every user", PREFIX,
                     client.getName());
+        }
+    }
+
+    /* default */ static void warnAboutAnyRealm(NasClient client) {
+        if (client.allowsAnyRealm()) {
+            LOGGER.warnf("%sclient \"%s\" may authenticate against every realm of this "
+                    + "Keycloak, also the master realm and realms that are added later. List "
+                    + "its realms under \"realms\" instead of \"*\".", PREFIX, client.getName());
         }
     }
 }

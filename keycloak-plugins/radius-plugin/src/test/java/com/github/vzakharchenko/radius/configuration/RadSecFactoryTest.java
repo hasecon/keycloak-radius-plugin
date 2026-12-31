@@ -29,6 +29,7 @@ public class RadSecFactoryTest {
         RadSecClientModel client = new RadSecClientModel();
         client.setName(name);
         client.setSubjects(subject == null ? null : List.of(subject));
+        client.setRealms(List.of("my-realm"));
         return client;
     }
 
@@ -179,6 +180,16 @@ public class RadSecFactoryTest {
         model.setIdleTimeoutSeconds(60);
         model.setMaxConnections(0);
         refused(model, "\"maxConnections\"");
+    }
+
+    /** As for a UDP client: no realms is no longer every realm. */
+    @Test
+    public void clientWithoutRealmsIsRefused() {
+        RadSecClientModel wlc = client("wlc", "wlc.example.org");
+        wlc.setRealms(null);
+        refused(model(wlc), "has no \"realms\"");
+        wlc.setRealms(List.of("*"));
+        assertTrue(create(model(wlc)).getClients().get(0).getNasClient().allowsAnyRealm());
     }
 
     @Test

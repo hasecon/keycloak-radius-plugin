@@ -26,6 +26,8 @@ import static com.github.vzakharchenko.radius.radius.handlers.session.RadiusAcco
 public class AccountingSessionManager implements IAccountingSessionManager {
 
     public static final String RADIUS_SESSION_ID = "RADIUS_SESSION_ID";
+    /** Note of a session: the name in radius.config of the device that started it. */
+    public static final String RADIUS_DEVICE = "RADIUS_DEVICE";
     public static final String ACCT_SESSION_ID = "Acct-Session-Id";
     public static final String ACCT_STATUS_TYPE = "Acct-Status-Type";
     private static final Logger LOGGER = Logger.getLogger(AccountingSessionManager.class);
@@ -93,9 +95,20 @@ public class AccountingSessionManager implements IAccountingSessionManager {
             UserSessionModel sm,
             String sessionId) {
         return sm.getAuthenticatedClientSessions().values().stream().filter(
-                acsm ->
-                        Objects.equals(acsm.getNote(RADIUS_SESSION_ID), sessionId))
+                acsm -> Objects.equals(acsm.getNote(RADIUS_SESSION_ID), sessionId)
+                        && startedByThisDevice(acsm))
                 .findFirst().orElse(null);
+    }
+
+    /**
+     * An accounting record is about a session of the device that sends it. Another device,
+     * with a secret of its own, cannot update or stop the session by naming its user and
+     * Acct-Session-Id. A session without the note was started before devices were recorded.
+     */
+    private boolean startedByThisDevice(AuthenticatedClientSessionModel clientSession) {
+        String starter = clientSession.getNote(RADIUS_DEVICE);
+        NasClient device = NasClient.of(session);
+        return starter == null || device != null && starter.equals(device.getName());
     }
 
     private UserSessionModel getSession(String sessionId) {
@@ -118,26 +131,39 @@ public class AccountingSessionManager implements IAccountingSessionManager {
                     .getUserSession().getId());
         }
         authClientSession.setNote(RADIUS_SESSION_ID, sessionId);
+        NasClient device = NasClient.of(session);
+        if (device != null) {
+            authClientSession.setNote(RADIUS_DEVICE, device.getName());
+        }
     }
 
-    private boolean loginIsProven(IRadiusUserInfo radiusUserInfo) {
+    /**
+     * @return why this Accounting Start may not create a session, or null if it may
+     */
+    private String startRefusal(IRadiusUserInfo radiusUserInfo, String sessionId) {
+        String refusal = RadiusLibraryUtils.loginRefusalReason(radiusUserInfo.getUserModel());
         NasClient device = NasClient.of(session);
-        return device != null && !device.isAccountingRequiresLogin()
-                || AcceptProof.isIn(accountingRequest, session,
-                radiusUserInfo.getRealmModel(), radiusUserInfo.getUserModel());
+        if (refusal != null || device != null && !device.isAccountingRequiresLogin()) {
+            return refusal;
+        }
+        byte[] proof = AcceptProof.find(accountingRequest, session,
+                radiusUserInfo.getRealmModel(), radiusUserInfo.getUserModel()).orElse(null);
+        if (proof == null) {
+            return String.format("it does not carry the Class attribute of an Access-Accept "
+                    + "of the last %d minutes for this user and device",
+                    AcceptProof.VALIDITY.toMinutes());
+        }
+        // a session that exists already took the proof when it was created
+        return sessionModel != null || AcceptProof.claim(session, proof, sessionId) ? null
+                : "the Access-Accept it refers to already started another session";
     }
 
     private UserSessionModel startSession(String sessionId) {
         IRadiusUserInfo radiusUserInfo = radiusUserInfoGetter.getRadiusUserInfo();
-        String refusal = RadiusLibraryUtils.loginRefusalReason(radiusUserInfo.getUserModel());
+        String refusal = startRefusal(radiusUserInfo, sessionId);
         if (refusal != null) {
             LOGGER.warnf("Accounting Start for %s creates no session: %s",
                     LogText.safe(userName), refusal);
-        } else if (!loginIsProven(radiusUserInfo)) {
-            LOGGER.warnf("Accounting Start for %s creates no session: it does not carry the "
-                    + "Class attribute of an Access-Accept of the last %d minutes for this "
-                    + "user and device", LogText.safe(userName),
-                    AcceptProof.VALIDITY.toMinutes());
         } else if (sessionModel == null) {
             UserSessionProvider sessions = session.sessions();
             sessionModel = sessions
