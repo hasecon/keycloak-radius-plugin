@@ -1,5 +1,6 @@
 # A release is made by pushing a tag v<plugin version>-<Keycloak version>, for example
-# v2.0.0-26.8.4. The tag must match the versions in pom.xml. The job tests the commit,
+# v2.0.0-26.8.4. The tag must match the versions in pom.xml, and the release notes must be
+# in docs/release/<plugin version>.md. The job tests the commit,
 # publishes the JARs with an SBOM and a build attestation as a GitHub release, and pushes
 # a signed image to ghcr.io. No long-lived secret is used: signing is keyless (OIDC).
 #
@@ -42,7 +43,9 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           scripts/check-versions.sh --release "$TAG"
-          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          version="${TAG#v}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "notes=docs/release/${version%-*}.md" >> "$GITHUB_OUTPUT"
           # the tag is v<plugin>-<keycloak>: a plugin version with a suffix has a third part
           case "${TAG#v}" in
             *-*-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
@@ -79,9 +82,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           PRERELEASE: ${{ steps.version.outputs.prerelease }}
+          NOTES: ${{ steps.version.outputs.notes }}
+        # the notes from the repository, followed by GitHub's list of merged pull requests
         run: >
-          gh release create "$TAG" dist/* --verify-tag --generate-notes --title "$TAG"
-          --prerelease="$PRERELEASE"
+          gh release create "$TAG" dist/* --verify-tag --title "$TAG"
+          --notes-file "$NOTES" --generate-notes --prerelease="$PRERELEASE"
 
   image:
     name: Signed image on ghcr.io
