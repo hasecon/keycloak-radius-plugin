@@ -1,6 +1,7 @@
 package com.github.vzakharchenko.radsec.codec;
 
 import com.github.vzakharchenko.radius.models.RadSecSettings;
+import com.github.vzakharchenko.radius.radius.server.RequestPasswords;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
@@ -25,7 +26,6 @@ import java.util.List;
 public class RadSecCodec extends MessageToMessageCodec<ByteBuf, ResponseCtx> {
 
     private static final Logger LOGGER = Logger.getLogger(RadSecCodec.class);
-    private static final int AUTHENTICATOR_LENGTH = 16;
 
     private final PacketEncoder packetEncoder;
 
@@ -51,7 +51,7 @@ public class RadSecCodec extends MessageToMessageCodec<ByteBuf, ResponseCtx> {
         InetSocketAddress remoteAddress = (InetSocketAddress) ctx.channel().remoteAddress();
         try {
             RadiusPacket packet = packetEncoder.fromByteBuf(msg);
-            packet.verify(RadSecSettings.FIXED_SECRET, new byte[AUTHENTICATOR_LENGTH]);
+            RequestPasswords.read(packet, RadSecSettings.FIXED_SECRET);
             out.add(new RequestCtx(packet,
                     new RadiusEndpoint(remoteAddress, RadSecSettings.FIXED_SECRET)));
         } catch (RadiusPacketException | RuntimeException e) {
