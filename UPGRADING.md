@@ -248,4 +248,6 @@ requests are answered.
 
 The applications in [Examples/](Examples/README.md) are updated for these changes (ID token
 instead of access token, no pending "Update Radius Password" action, pinned dependencies).
-Their realm files contain known passwords and are for demonstration only.
+They send the Message-Authenticator attribute with their own small RADIUS client, so they
+work with the default settings. Their realm files contain known passwords and are for
+demonstration only.

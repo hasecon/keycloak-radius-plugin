@@ -1,11 +1,11 @@
 // index.js
 const path = require('path');
 const express = require('express');
-const handlebars = require('express-handlebars');
+const handlebars = require('handlebars');
+const viewEngine = require('../lib/view-engine');
+const {accessRequest} = require('../lib/radius-client');
 const Keycloak = require('keycloak-connect');
 var session = require('express-session');
-const Client = require('node-radius-client');
-const {dictionaries} = require('node-radius-utils');
 const bodyParser = require('body-parser');
 
 const memoryStore = new session.MemoryStore();
@@ -28,11 +28,8 @@ app.use(keycloak.middleware({
     logout: '/logout',
 }));
 
-app.engine('handlebars', handlebars.engine());
-app.set('view engine', 'handlebars');
-app.set('main', './views');
-
-app.set('view engine', '.hbs');
+app.engine('hbs', viewEngine(handlebars));
+app.set('view engine', 'hbs');
 
 app.set('views', path.join(__dirname, 'views'));
 
@@ -66,34 +63,19 @@ function renderUI(request, response, status) {
 }
 
 
-const radiusClient = new Client({
-    host: 'localhost',
-    dictionaries: [
-        dictionaries.rfc2865.file,
-        dictionaries.mikrotik.file
-    ],
-});
-
 app.post('/', (request, response) => {
-    radiusClient.accessRequest({
+    accessRequest({
         secret: request.body.secret,
-        attributes: [
-            [dictionaries.rfc2865.attributes.USER_NAME, request.body.userName],
-            [dictionaries.rfc2865.attributes.USER_PASSWORD, request.body.oneTimePassword],
-            // [],
-            ['Vendor-Specific', 14988,
-                [[dictionaries.mikrotik.attributes.MIKROTIK_REALM, Buffer.from(request.body.realm)]]],
-        ],
+        userName: request.body.userName,
+        password: request.body.oneTimePassword,
+        realm: request.body.realm,
     }).then((result) => {
         console.log('result', result.code);
-        renderUI(request, response, 'SUCCESS');
-
+        renderUI(request, response, result.code === 'Access-Accept' ? 'SUCCESS' : 'REJECT');
     }).catch((error) => {
-        console.log('error', error);
-        renderUI(request, response,
-            error.response && error.response.code === 'Access-Reject' ? 'REJECT' : error);
+        console.log('error', error.message);
+        renderUI(request, response, error.message);
     });
-
 });
 
 

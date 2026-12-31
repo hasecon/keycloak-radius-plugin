@@ -1,7 +1,7 @@
 # An example of a call from  backend service to radius using a service account (Service to Service communication)
 
 > **Demonstration code.** Known passwords and secrets, a development Keycloak, and a RADIUS client
-> library that is no longer maintained. Do not copy it into production. Read
+> that knows only what the examples need. Do not copy it into production. Read
 > [Running an example](../README.md#running-an-example) first.
 
 ## Description

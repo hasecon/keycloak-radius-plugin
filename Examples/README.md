@@ -3,13 +3,14 @@
 > **Demonstration code, not production code.**
 >
 > - The realms contain users and clients with known passwords and secrets.
-> - The applications use `node-radius-client`, a library that is no longer maintained.
->   `npm audit` reports vulnerabilities in its dependencies (`hoek`, `joi`) for which no
->   fix exists, and it does not send the Message-Authenticator attribute.
+> - The applications talk RADIUS with [lib/radius-client.js](./lib/radius-client.js), a
+>   client of about 250 lines that knows PAP and the few attributes the examples
+>   send. It signs its requests with Message-Authenticator and checks the answers, so the
+>   examples work with the default settings of the plugin.
 > - The examples were written for version 1 of the plugin. For 2.0 their dependencies were
 >   pinned, the realms and the code were adapted to the new defaults, and every
 >   application starts. The complete walk-through of each example has not been repeated
->   with 2.0; continuous integration only installs them.
+>   with 2.0; continuous integration installs them and runs the tests of the client.
 >
 > Run them on your own machine, against a Keycloak that holds nothing of value.
 
@@ -37,21 +38,10 @@
    The first start creates `keycloak/target/keycloak/keycloak-<version>/config/radius.config`
    with a random shared secret for RADIUS clients on this machine.
 
-2. **Allow the example client.** The examples send requests without the
-   Message-Authenticator attribute, which the server drops by default. In that
-   `radius.config`, add one line to the `localhost` client and restart Keycloak:
-
-   ```json
-   "requireMessageAuthenticator": false
-   ```
-
-   This switches off the protection against the BlastRADIUS attack for that client. It is
-   acceptable here only because the client is on the same machine.
-
-3. **Create the administrator** at http://localhost:8090/ and **import the realm file** of
+2. **Create the administrator** at http://localhost:8090/ and **import the realm file** of
    the example (Realm settings → Action → Partial import, or "Create realm" with the file).
 
-4. **Start the example:**
+3. **Start the example:**
 
    ```sh
    cd Examples/<example>
@@ -59,7 +49,7 @@
    npm start
    ```
 
-5. In the form of the example, enter the **shared secret from `radius.config`**, not the
+4. In the form of the example, enter the **shared secret from `radius.config`**, not the
    word `secret` that the screenshots show.
 
 What changed for the examples in 2.0 is listed in [UPGRADING.md](../UPGRADING.md). In short:

@@ -140,7 +140,7 @@ own risk register.
 | R7 | The RADIUS packet codec is the `tinyradius-netty` fork 1.1.4.1 from 2021, which is no longer maintained | Migration to the maintained library is a rewrite, see [radius-conformity.md](radius-conformity.md#radius-library) | Integrity checks, limits and framing do not rely on the library; they are in the plugin's own guard, which runs first |
 | R8 | A compromised NAS can try passwords for the users of its realms, and sees the passwords users type | A NAS is trusted for its realms | Bind devices to realms; lockout limits guessing; use RadSec certificates per device |
 | R9 | The plugin runs inside Keycloak with full access to it. A flaw in the plugin is a flaw in the identity provider | By design of Keycloak extensions | Keep it updated; expose the RADIUS ports only to the devices |
-| R10 | The Node.js examples have dependencies with known vulnerabilities and no fix | Unmaintained upstream packages | Demonstration only; never deploy them |
+| R10 | Three Node.js examples use `keycloak-connect`, which brings in `elliptic`: a known vulnerability of low severity and no fix | Upstream package | Demonstration only; never deploy them |
 
 ## Out of scope
 

@@ -1,7 +1,7 @@
 # Assign Attributes dynamically using javascript policy (https://www.keycloak.org/docs/latest/authorization_services/#_policy_js)
 
 > **Demonstration code.** Known passwords and secrets, a development Keycloak, and a RADIUS client
-> library that is no longer maintained. Do not copy it into production. Read
+> that knows only what the examples need. Do not copy it into production. Read
 > [Running an example](../README.md#running-an-example) first.
 
 ## Example Description

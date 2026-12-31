@@ -89,7 +89,7 @@ jobs:
         run: scripts/image-smoke-test.sh keycloak-radius-plugin:ci
 
   examples:
-    name: Examples install (Node ${{ matrix.node }})
+    name: Examples (Node ${{ matrix.node }})
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -105,8 +105,11 @@ jobs:
           node-version: ${{ matrix.node }}
       - name: Install every example from its lockfile
         run: |
-          for example in Examples/*/; do
+          for manifest in Examples/*/package.json; do
+            example=$(dirname "$manifest")
             echo "::group::$example"
             (cd "$example" && npm ci --ignore-scripts)
             echo "::endgroup::"
           done
+      - name: Test the RADIUS client of the examples
+        run: node --test "Examples/lib/*.test.js"

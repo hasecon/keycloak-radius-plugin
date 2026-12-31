@@ -1,7 +1,7 @@
 # LDAP Radius with OTP Password Example (Google Authenticator)
 
 > **Demonstration code.** Known passwords and secrets, a development Keycloak, and a RADIUS client
-> library that is no longer maintained. Do not copy it into production. Read
+> that knows only what the examples need. Do not copy it into production. Read
 > [Running an example](../README.md#running-an-example) first.
 
 # Build and Start
@@ -11,8 +11,8 @@
     cd Examples/LdapOtpExample
     printf 'KC_BOOTSTRAP_ADMIN_USERNAME=admin\nKC_BOOTSTRAP_ADMIN_PASSWORD=%s\n' "$(openssl rand -base64 18)" > .env
     cp ../../keycloak/build/ext/config/radius.config.example radius.config
-    # edit radius.config: a client for the address Keycloak sees (the Docker gateway),
-    # a random "sharedSecret", and "requireMessageAuthenticator": false for this example
+    # edit radius.config: a client for the address Keycloak sees (the Docker gateway)
+    # and a random "sharedSecret"
     docker compose up --build
     ```  
 2. add user account to openldap  

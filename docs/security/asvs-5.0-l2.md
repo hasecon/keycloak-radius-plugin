@@ -316,7 +316,7 @@ tests.
 | V15.1.1 | 1 | Remediation time frames | Met | SECURITY.md; Renovate proposes updates. |
 | V15.1.2 | 2 | SBOM | Met | CycloneDX SBOM with every release; dependencies from Maven Central and the npm registry, pinned. |
 | V15.1.3 | 2 | Resource-demanding functions documented | Met | UPGRADING section 10; threat-model.md. |
-| V15.2.1 | 1 | Components within time frames | **Partial** | All dependencies are current, except the RADIUS codec library, which is unmaintained (residual risk R7), and the demonstration examples (R10). |
+| V15.2.1 | 1 | Components within time frames | **Partial** | All dependencies are current, except the RADIUS codec library, which is unmaintained (residual risk R7), and one package with a low-severity vulnerability in three of the demonstration examples (R10). |
 | V15.2.2 | 2 | Defences against resource exhaustion | Met | Bounded pool and queue, connection limit, idle timeout, duplicate cache (finding H8; unit tests). |
 | V15.2.3 | 2 | No extraneous functionality | Met | The image contains the provider JARs only; tests are a separate module; the theme and CLI leftovers were removed. |
 | V15.3.1 | 1 | Only required fields returned | Met | Fixed REST models without secrets (finding K7). |

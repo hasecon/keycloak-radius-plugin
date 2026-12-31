@@ -1,7 +1,7 @@
 # WebAuthn Authorization Example (Passwordless login)
 
 > **Demonstration code.** Known passwords and secrets, a development Keycloak, and a RADIUS client
-> library that is no longer maintained. Do not copy it into production. Read
+> that knows only what the examples need. Do not copy it into production. Read
 > [Running an example](../README.md#running-an-example) first.
 
  - authorize to radius using fingerprint or fido u2f, FIDO2 (yubikey or analogs).
