@@ -15,17 +15,28 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertTrue;
+import static org.testng.Assert.assertNotNull;
 import static org.testng.Assert.assertNull;
 
 public class KeycloakRadiusServerTest extends AbstractRadiusTest {
 
+    /** A server whose own threads are done with the mocks, see RadiusServerTestSupport. */
+    private KeycloakRadiusServer started() {
+        KeycloakRadiusServer server = new KeycloakRadiusServer(session);
+        RadiusServerTestSupport.awaitStarted(server);
+        return server;
+    }
 
     @Test
     public void testServer() {
-        KeycloakRadiusServer keycloakRadiusServer = new KeycloakRadiusServer(session);
-        keycloakRadiusServer.init(realmModel);
-        keycloakRadiusServer.getServer().close();
-        keycloakRadiusServer.close();
+        KeycloakRadiusServer keycloakRadiusServer = started();
+        try {
+            keycloakRadiusServer.init(realmModel);
+            assertNotNull(keycloakRadiusServer.getServer());
+            keycloakRadiusServer.close();
+        } finally {
+            RadiusServerTestSupport.stop(keycloakRadiusServer);
+        }
     }
 
     @Test
@@ -39,18 +50,18 @@ public class KeycloakRadiusServerTest extends AbstractRadiusTest {
 
     @Test
     public void radiusPasswordActionIsOfferedWhenALegacyProtocolIsAllowed() {
-        KeycloakRadiusServer keycloakRadiusServer = new KeycloakRadiusServer(session);
+        KeycloakRadiusServer keycloakRadiusServer = started();
         try {
             assertTrue(keycloakRadiusServer.init(realmModel));
             verify(realmModel).addRequiredActionProvider(any());
         } finally {
-            keycloakRadiusServer.getServer().close();
+            RadiusServerTestSupport.stop(keycloakRadiusServer);
         }
     }
 
     @Test
     public void radiusPasswordActionIsNotOfferedForPapOnly() {
-        KeycloakRadiusServer keycloakRadiusServer = new KeycloakRadiusServer(session);
+        KeycloakRadiusServer keycloakRadiusServer = started();
         try {
             RadiusServerSettings papOnly = ModelBuilder.createRadiusServerSettings();
             papOnly.setNasClients(List.of(NasClient.builder("pap-only")
@@ -60,7 +71,7 @@ public class KeycloakRadiusServerTest extends AbstractRadiusTest {
             assertFalse(keycloakRadiusServer.init(realmModel));
             verify(realmModel, never()).addRequiredActionProvider(any());
         } finally {
-            keycloakRadiusServer.getServer().close();
+            RadiusServerTestSupport.stop(keycloakRadiusServer);
         }
     }
 
