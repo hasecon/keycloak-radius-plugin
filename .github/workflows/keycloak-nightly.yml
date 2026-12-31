@@ -47,6 +47,7 @@ jobs:
             keycloak-plugins/*/target/surefire-reports/
             keycloak-plugins/integration-tests/target/failsafe-reports/
             keycloak-plugins/integration-tests/target/*.log
+            keycloak-plugins/integration-tests/target/keycloak-log-check.txt
           retention-days: 14
       - name: Open an issue, once
         if: steps.image.outcome == 'failure' || steps.snapshot.outcome == 'failure'

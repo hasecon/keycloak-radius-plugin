@@ -139,7 +139,9 @@ public final class RadiusExchange {
                 }
             }
         } catch (IOException e) {
-            LOGGER.warnf("RADIUS request to %s failed: %s", target, e.getMessage());
+            // some exceptions, like the one for an unreachable port, have no message
+            LOGGER.warnf("RADIUS request to %s failed: %s", target,
+                    e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
         }
         return new byte[0];
     }

@@ -13,6 +13,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** One Keycloak for the whole test run, plus a FreeRADIUS container (upstream and radclient). */
 public final class RadiusIntegrationEnvironment {
@@ -28,6 +30,10 @@ public final class RadiusIntegrationEnvironment {
     public static final String RADCLIENT_SECRET = "upstream-secret-0123456789";
     /** FreeRADIUS: the upstream server of the proxy tests, and the home of radclient. */
     public static final String UPSTREAM_ALIAS = "upstream";
+
+    private static final Pattern RADCLIENT_PASSWORD = Pattern.compile(
+            "User-Password\\s*=\\s*\"?([^,\"]+)");
+    private static final String LOG_CHECK_REPORT = "keycloak-log-check.txt";
 
     private static RadiusIntegrationEnvironment instance;
 
@@ -78,13 +84,42 @@ public final class RadiusIntegrationEnvironment {
         return instance;
     }
 
+    /**
+     * Stops the containers and reads the log Keycloak wrote during the run.
+     *
+     * @throws AssertionError if the log holds what it should not, see {@link ContainerLogCheck}
+     */
     public static synchronized void shutdown() {
         if (instance != null) {
-            instance.saveLogs();
-            instance.upstream.stop();
-            instance.keycloak.stop();
-            instance.network.close();
+            RadiusIntegrationEnvironment stopping = instance;
             instance = null;
+            String log;
+            try {
+                log = stopping.saveLogs();
+            } finally {
+                stopping.upstream.stop();
+                stopping.keycloak.stop();
+                stopping.network.close();
+            }
+            checkLog(log);
+        }
+    }
+
+    private static void checkLog(String log) {
+        // with -Dit.test only some of the tests ran, and not every record is to be expected
+        boolean wholeRun = System.getProperty("it.test", "").isBlank();
+        ContainerLogCheck.Result result = ContainerLogCheck.of(log, LogSecrets.all(), wholeRun);
+        String dir = System.getProperty("it.logs.dir");
+        if (dir != null) {
+            try {
+                Files.writeString(Path.of(dir, LOG_CHECK_REPORT), result.report());
+            } catch (IOException e) {
+                System.err.println("could not save the check of the Keycloak log: " + e);
+            }
+        }
+        if (!result.clean()) {
+            throw new AssertionError("The Keycloak log of this run (keycloak-container.log)"
+                    + " holds what it should not.\n" + result.report());
         }
     }
 
@@ -139,6 +174,11 @@ public final class RadiusIntegrationEnvironment {
                                            String... options) {
         int port = "acct".equals(command) ? KeycloakRadiusContainer.ACCOUNTING_PORT
                 : KeycloakRadiusContainer.AUTH_PORT;
+        LogSecrets.sent("shared secret used by radclient", secret);
+        Matcher password = RADCLIENT_PASSWORD.matcher(attributes);
+        while (password.find()) {
+            LogSecrets.sent("password sent by radclient", password.group(1));
+        }
         String shell = "echo '" + attributes + "' | radclient -x -t 3 -r 1 "
                 + String.join(" ", options) + " " + KeycloakRadiusContainer.NETWORK_ALIAS + ":"
                 + port + " " + command + " '" + secret + "' 2>&1";
@@ -152,16 +192,21 @@ public final class RadiusIntegrationEnvironment {
         }
     }
 
-    private void saveLogs() {
+    /**
+     * @return the log of Keycloak
+     */
+    private String saveLogs() {
+        String log = keycloak.getLogs();
         String dir = System.getProperty("it.logs.dir");
         if (dir != null) {
             try {
-                Files.writeString(Path.of(dir, "keycloak-container.log"), keycloak.getLogs());
+                Files.writeString(Path.of(dir, "keycloak-container.log"), log);
                 Files.writeString(Path.of(dir, "upstream-container.log"), upstream.getLogs());
             } catch (IOException | RuntimeException e) {
                 System.err.println("could not save the Keycloak log: " + e);
             }
         }
+        return log;
     }
 
     private static String property(String name) {

@@ -50,7 +50,8 @@ public final class RadiusTestClient {
 
     public RadiusTestClient(String host, int port, String sharedSecret) {
         this.server = new InetSocketAddress(host, port);
-        this.secret = sharedSecret.getBytes(StandardCharsets.UTF_8);
+        this.secret = LogSecrets.sent("shared secret of a test client", sharedSecret)
+                .getBytes(StandardCharsets.UTF_8);
     }
 
     public RadiusTestClient timeoutMillis(int millis) {
@@ -70,7 +71,8 @@ public final class RadiusTestClient {
         return new RadiusTestPacket(ACCESS_REQUEST, NEXT_ID.getAndIncrement() & 0xff)
                 .authenticator(requestAuthenticator)
                 .add(USER_NAME, userName)
-                .add(USER_PASSWORD, encryptPap(password, requestAuthenticator))
+                .add(USER_PASSWORD, encryptPap(LogSecrets.sent(
+                        "password sent over RADIUS", password), requestAuthenticator))
                 .add(NAS_IDENTIFIER, "integration-test-nas");
     }
 

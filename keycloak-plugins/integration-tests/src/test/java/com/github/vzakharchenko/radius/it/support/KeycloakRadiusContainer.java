@@ -32,6 +32,14 @@ public final class KeycloakRadiusContainer extends GenericContainer<KeycloakRadi
     public static final String ADMIN_PASSWORD = "it-admin-Password-1";
     public static final String NETWORK_ALIAS = "keycloak";
 
+    /**
+     * Everything the plugin and its RADIUS library can log. An operator who looks for a
+     * fault switches this on, so this is the log that must hold no password, secret or packet;
+     * {@link ContainerLogCheck} reads it after the run.
+     */
+    public static final String LOG_LEVEL = "INFO,com.github.vzakharchenko:TRACE,"
+            + "ru.softlinebpo:TRACE,org.tinyradius:TRACE";
+
     private static final String KC_HOME = "/opt/keycloak";
     private static final String CONFIG_DIR = KC_HOME + "/radius-config";
 
@@ -45,6 +53,7 @@ public final class KeycloakRadiusContainer extends GenericContainer<KeycloakRadi
         withEnv("KC_BOOTSTRAP_ADMIN_USERNAME", ADMIN_USER);
         withEnv("KC_BOOTSTRAP_ADMIN_PASSWORD", ADMIN_PASSWORD);
         withEnv("RADIUS_CONFIG_PATH", CONFIG_DIR);
+        withEnv("KC_LOG_LEVEL", LOG_LEVEL);
         withCopyToContainer(Transferable.of(radiusConfig), CONFIG_DIR + "/radius.config");
         for (String file : new String[]{"ca.pem", "server.pem", "server.key"}) {
             withCopyFileToContainer(MountableFile.forClasspathResource("radsec/" + file, 0644),

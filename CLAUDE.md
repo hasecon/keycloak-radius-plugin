@@ -56,13 +56,13 @@ From inside `keycloak/`: `./init.sh` (once per Keycloak version), `./buildAndSta
 
 ### Rules that are easy to break
 
-- **Providers are closed per session.** Keycloak calls `close()` on every provider at the end of each `KeycloakSession`. Handlers and servers are both factory and provider (`create()` returns `this`), so their `close()` must do nothing; shutting down belongs in `stop()` or the factory's `close()`. Keep per-request state out of their fields. The REST resource is the exception: a new instance per request.
+- **Providers are closed per session.** Keycloak calls `close()` on every provider at the end of each `KeycloakSession`. Handlers and servers are both factory and provider (`create()` returns `this`), so their `close()` must do nothing; shutting down belongs in `stop()` or the factory's `close()`. Keep per-request state out of their fields. The REST resource is the exception: a new instance per request. The session a server is started in is closed right after the start: look providers up on the starting thread, never from a Netty thread (a lookup while the session is being closed makes Keycloak fail to start, now and then).
 - **Set the realm on the session context** before looking up users or sessions (Keycloak 26 refuses otherwise).
 - **Integrity checks live in the guards, not in the library.** `radius/server/RadiusDatagramGuard` (UDP) and `RadSecFrameGuard` (TLS) run first on raw bytes: sender to `NasClient`, structure, Message-Authenticator, accounting Request Authenticator, duplicate cache (`RequestCache`), Status-Server, and signing of replies. `radius/wire` holds the byte-level code. A packet reaches the library decoder only after it passed.
 - **A request without an answer is reported to the guard.** When a handler gives up (queue full, waited too long, failure, upstream did not confirm), it writes an `UnansweredRequest`, so the guard forgets the pending entry and the device's retry is handled as a new request.
 - **Fail closed.** Rules that cannot be evaluated reject, configuration that would be open stops the start (`NasClientFactory`, `SecretPolicy`, `RadSecFactory`), an upstream that does not answer rejects. A client needs `realms` (`"*"` is the explicit "every realm"; a `NasClient` built without realms may use none), and a realm without brute force detection is not served unless `requireBruteForceDetection` is off.
 - **Nothing from a packet is trusted as an address.** Client IP in events is the socket address; Disconnect-Requests go to the authenticated source address or `coaAddress`.
-- **Values from packets go through `LogText.safe` before logging.** Never log packets, passwords or secrets.
+- **Values from packets go through `LogText.safe` before logging.** Never log packets, passwords or secrets, at any level. The plugin decodes packets itself (`RadiusDatagramCodec`, `RadSecCodec`), because the library's codecs dump every packet at debug level; do not put a library codec or handler that logs in a pipeline.
 - **No network I/O inside a transaction.** Proxy calls and Disconnect-Requests are prepared in the transaction and run after it (`IUpstreamCall`, the `Runnable` from `IRadiusCOAProvider.logout`), through the shared client in `radius/client`.
 
 ### Access-Request flow
@@ -92,6 +92,13 @@ From inside `keycloak/`: `./init.sh` (once per Keycloak version), `./buildAndSta
 TestNG and Mockito. Most unit tests extend `AbstractRadiusTest` (`radius-plugin/src/test`, shared through the test-jar), which provides a mocked `KeycloakSession`, realm, client, user, realm keys and an in-memory single-use store (`SingleUseObjects`), and resets the mocks and static singletons (`RadiusConfigHelper`, `RadiusAuthProtocolFactory`, `RadiusHelper`, `DictionaryLoader`) before each method. `ModelBuilder` builds settings. JPA tests in `radius-disconnect-plugin` extend `AbstractJPATest`.
 
 Integration tests extend `AbstractRadiusIT`; their realm and `radius.config` are in `integration-tests/src/test/resources`. For a security fix, write the integration test first and run it against the previous build to see it fail.
+
+The integration run ends with a check of the Keycloak log (`ContainerLogCheck`, called when the environment stops; report in `integration-tests/target/keycloak-log-check.txt`). Keycloak runs with `TRACE` for the plugin and the library, and the run fails when the log holds a password or secret of the test run (also in hexadecimal or Base64), a token, a private key, an attribute with key material, a line that is not a log record, a control character, or an error or stack trace that is not listed as expected. So:
+
+- a test that provokes an `ERROR` or a stack trace on purpose adds it to `EXPECTED` in `ContainerLogCheck`, with the test that causes it;
+- a test client that sends a password or secret reports it with `LogSecrets.sent` (the existing clients do); secrets in the test resources are found by themselves;
+- with `-Dit.test=...` the records that only a whole run produces are not required;
+- `ContainerLogCheckIT` tests the check itself on logs written out in the test.
 
 ## CI and releases
 

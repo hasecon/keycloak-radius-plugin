@@ -31,7 +31,7 @@ public final class KeycloakAdmin {
     public KeycloakAdmin(String baseUrl, String user, String password) {
         this.baseUrl = baseUrl;
         this.user = user;
-        this.password = password;
+        this.password = LogSecrets.sent("password of the admin", password);
     }
 
     /** The admin token is reused until shortly before it expires. */
@@ -107,7 +107,8 @@ public final class KeycloakAdmin {
     /** An access token for a confidential client (client credentials grant). */
     public String serviceAccountToken(String realm, String clientId, String clientSecret) {
         String form = "grant_type=client_credentials&client_id=" + encode(clientId)
-                + "&client_secret=" + encode(clientSecret);
+                + "&client_secret=" + encode(LogSecrets.sent("secret of a client",
+                clientSecret));
         HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/realms/" + realm
                         + "/protocol/openid-connect/token"))
                 .header("Content-Type", "application/x-www-form-urlencoded")
@@ -119,7 +120,8 @@ public final class KeycloakAdmin {
     public HttpResponse<String> passwordGrant(String realm, String clientId, String userName,
                                    String userPassword) {
         String form = "grant_type=password&scope=openid&client_id=" + encode(clientId)
-                + "&username=" + encode(userName) + "&password=" + encode(userPassword);
+                + "&username=" + encode(userName) + "&password="
+                + encode(LogSecrets.sent("password sent to the token endpoint", userPassword));
         HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/realms/" + realm
                         + "/protocol/openid-connect/token"))
                 .header("Content-Type", "application/x-www-form-urlencoded")

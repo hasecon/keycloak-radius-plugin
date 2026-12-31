@@ -17,10 +17,7 @@ import org.jboss.logging.Logger;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.RequiredActionProviderModel;
-import org.tinyradius.packet.PacketEncoder;
 import org.tinyradius.server.RadiusServer;
-import org.tinyradius.server.SecretProvider;
-import org.tinyradius.server.handler.ServerPacketCodec;
 
 import java.net.InetSocketAddress;
 
@@ -76,29 +73,26 @@ public final class KeycloakRadiusServer
     private RadiusServer createRadiusServer(KeycloakSession session,
                                             Bootstrap bootstrap,
                                             RadiusServerSettings radiusSettings) {
-        SecretProvider secretProvider = new KeycloakSecretProvider();
-        final PacketEncoder packetEncoder = createPacketEncoder(session);
-        final ServerPacketCodec serverPacketCodec = new ServerPacketCodec(packetEncoder,
-                secretProvider);
+        ChannelHandler codec = new RadiusDatagramCodec(createPacketEncoder(session),
+                new KeycloakSecretProvider());
+        // The handlers are looked up here, by the thread that starts the server. The channels
+        // are set up by network threads, after Keycloak has gone on: it closes this session
+        // meanwhile, and a session that is used while it is closed makes the start fail.
         return new RadiusServer(bootstrap,
-                new ChannelInitializer<DatagramChannel>() {
-                    @Override
-                    protected void initChannel(DatagramChannel ch) {
-                        ch.pipeline().addLast(
-                                new RadiusDatagramGuard(RadiusDatagramGuard.Port.AUTHENTICATION),
-                                serverPacketCodec, authChannel(session));
-                    }
-                },
-                new ChannelInitializer<DatagramChannel>() {
-                    @Override
-                    protected void initChannel(DatagramChannel ch) {
-                        ch.pipeline().addLast(
-                                new RadiusDatagramGuard(RadiusDatagramGuard.Port.ACCOUNTING),
-                                serverPacketCodec, accountChannel(session));
-                    }
-                },
-                new InetSocketAddress(radiusSettings.getAuthPort()), new InetSocketAddress(
-                radiusSettings.getAccountPort()));
+                pipeline(RadiusDatagramGuard.Port.AUTHENTICATION, codec, authChannel(session)),
+                pipeline(RadiusDatagramGuard.Port.ACCOUNTING, codec, accountChannel(session)),
+                new InetSocketAddress(radiusSettings.getAuthPort()),
+                new InetSocketAddress(radiusSettings.getAccountPort()));
+    }
+
+    private static ChannelInitializer<DatagramChannel> pipeline(
+            RadiusDatagramGuard.Port port, ChannelHandler codec, ChannelHandler handler) {
+        return new ChannelInitializer<>() {
+            @Override
+            protected void initChannel(DatagramChannel ch) {
+                ch.pipeline().addLast(new RadiusDatagramGuard(port), codec, handler);
+            }
+        };
     }
 
     @Override

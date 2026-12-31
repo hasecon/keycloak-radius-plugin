@@ -267,6 +267,14 @@ requests are answered.
   every provider at the end of each session.
 - `RadiusHelper.getServiceMap0()` is replaced by `setServiceMap(...)` for tests.
 
+## 13. Debug logging
+
+`DEBUG` for `org.tinyradius` no longer shows the packets that arrive: the library's codec
+is not used any more, because it wrote every attribute of a packet to the log as the device
+sent it. Use `--log-level=INFO,com.github.vzakharchenko:DEBUG`; it shows the kind of each
+packet, its identifier and the peer. To see the content of packets, capture them on the
+network (`tcpdump`, Wireshark with the shared secret).
+
 ## The examples
 
 The applications in [Examples/](Examples/README.md) are updated for these changes (ID token
