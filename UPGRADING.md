@@ -247,7 +247,7 @@ requests are answered.
 | Maven `com.github.vzakharchenko` on Maven Central | `io.github.hasecon`; JARs on GitHub Releases with checksums, SBOM and build attestation. Java package names are unchanged |
 | `keycloak-radius.zip` with a ready-made configuration | provider JARs only. A `radius.config.example` is provided; its placeholder secret is refused |
 | image `vassio/keycloak-radius-plugin`, configured with `RADIUS_*` variables | `ghcr.io/hasecon/keycloak-radius-plugin`, signed; configuration only through a mounted `radius.config`. The image does not start without it. See [docker/README.md](docker/README.md) |
-| `radius-theme` admin theme | removed. It targeted the admin console that Keycloak dropped in version 21. Set the admin theme of realms that still name `radius` back to `keycloak` |
+| `radius-theme` admin theme | removed. It targeted the admin console that Keycloak dropped in version 21. Set the admin theme of realms that still name `radius` back to `keycloak`. Its OTP switch for the RADIUS client set the client attribute `radius.OTP`, which still works: see [OTP](README.md#otp) |
 | WildFly `cli/` scripts | removed |
 
 ## 12. For developers of extensions
