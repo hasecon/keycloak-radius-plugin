@@ -133,7 +133,7 @@ public class LockoutIT extends AbstractRadiusIT {
             assertEquals(login(user, password(user)), ACCESS_ACCEPT);
             for (int attempt = 1; attempt <= FAILURE_FACTOR; attempt++) {
                 HttpResponse<String> response = admin.passwordGrant(REALM, "it-web", user,
-                        "wrong");
+                        "wrong-password");
                 assertTrue(response.body().contains("Invalid user credentials"),
                         response.statusCode() + " " + response.body());
                 awaitFailures(user, attempt);
@@ -149,12 +149,12 @@ public class LockoutIT extends AbstractRadiusIT {
     public void successfulLoginClearsTheFailureCount() {
         String user = "nina";
         try {
-            assertEquals(login(user, "wrong-1"), ACCESS_REJECT);
-            assertEquals(login(user, "wrong-2"), ACCESS_REJECT);
+            assertEquals(login(user, "wrong-password-1"), ACCESS_REJECT);
+            assertEquals(login(user, "wrong-password-2"), ACCESS_REJECT);
             awaitFailures(user, 2);
             assertEquals(login(user, password(user)), ACCESS_ACCEPT);
             awaitFailures(user, 0);
-            assertEquals(login(user, "wrong-3"), ACCESS_REJECT);
+            assertEquals(login(user, "wrong-password-3"), ACCESS_REJECT);
             awaitFailures(user, 1);
             assertEquals(login(user, password(user)), ACCESS_ACCEPT,
                     "three failures with a success in between do not lock the account");

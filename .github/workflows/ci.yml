@@ -49,6 +49,7 @@ jobs:
             keycloak-plugins/*/target/surefire-reports/
             keycloak-plugins/integration-tests/target/failsafe-reports/
             keycloak-plugins/integration-tests/target/*.log
+            keycloak-plugins/integration-tests/target/keycloak-log-check.txt
           retention-days: 7
 
   distribution:

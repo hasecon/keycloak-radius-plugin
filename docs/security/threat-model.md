@@ -123,7 +123,7 @@ flowchart LR
 |---|---|---|---|
 | S | A default or example secret is in use | Start is refused for known defaults, placeholders and short secrets; the image and the release contain no configuration | H13, H14 |
 | T | A6 changes a dependency, a build action or the base image | Actions pinned by commit, images by digest, lockfiles for the examples; SBOM, build attestation and image signature per release; dependency review, CodeQL, Trivy, Scorecard | H13 |
-| I | Secrets in logs | Packets and secrets are not logged; values from packets are sanitised before logging | H12 |
+| I | Secrets in logs, or log records forged by a packet | Packets and secrets are not logged, at any log level; values from packets are sanitised before logging. The log of the integration tests, at `TRACE`, is searched after every run | H12, L4 |
 
 ## Residual risks
 

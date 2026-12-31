@@ -43,6 +43,8 @@ Messages worth alerting on. Repeats are rate limited where an attacker controls 
 | Level | Message starts with | Meaning |
 |---|---|---|
 | WARN | `RADIUS packet from <address> dropped: <reason>` | Reasons: the sender is not listed under `clients`; wrong Message-Authenticator; wrong Request Authenticator; it is malformed. Logged once a minute per address and at most 20 times a minute in total, the rest at debug level; a line `<n> more RADIUS packets from other senders were dropped` gives the number that was left out. A wrong authenticator usually means a secret mismatch; from an unknown address it can be probing |
+| WARN | `RADIUS packet from <address> cannot be read` / `RADIUS reply to <address> cannot be written` | a packet passed the integrity checks but is not valid RADIUS, or an answer does not fit in a packet (too many reply attributes) |
+| WARN | `RADIUS request to <address> failed: <reason>` | a Disconnect-Request or a request to an upstream server could not be sent; `PortUnreachableException` means that nothing listens on that port |
 | WARN | `RADIUS client "<name>" asked for realm ...` | a device tried a realm it is not bound to |
 | WARN | `RADIUS login refused: realm ... is disabled` | |
 | WARN | `Accounting ... ignored` / `Accounting Start ... creates no session` | accounting for an unknown or disabled realm, client or user, without proof of a login, or with a proof that already started another session |
@@ -71,6 +73,18 @@ Messages worth alerting on. Repeats are rate limited where an attacker controls 
 Passwords, OTP codes, shared secrets, encryption keys and packet contents. User names and
 session ids from packets are stripped of control characters and cut to 128 characters before
 they are logged, so a crafted name cannot forge log lines.
+
+This holds at every log level. With `DEBUG` for `com.github.vzakharchenko` the log names the
+kind of each packet, its identifier and the peer (`Access-Request 17 received from ...`), not
+its attributes. The RADIUS library is not in a position to log packets either: the plugin
+decodes them itself (`RadiusDatagramCodec`, `RadSecCodec`).
+
+The build checks it. The integration tests run with `TRACE` for the plugin and the library,
+send line breaks in user names and attributes, and afterwards read the whole Keycloak log
+(`ContainerLogCheck`): the build fails on a password or secret of the test run (as text, in
+hexadecimal or in Base64), a token, a private key, an attribute with key material, a line
+that is not a log record, a control character, or an error or stack trace that no test
+provokes on purpose. The report is `integration-tests/target/keycloak-log-check.txt`.
 
 ## Recommendations
 

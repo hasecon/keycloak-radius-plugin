@@ -20,7 +20,6 @@ import org.keycloak.models.RequiredActionProviderModel;
 import org.tinyradius.packet.PacketEncoder;
 import org.tinyradius.server.RadiusServer;
 import org.tinyradius.server.SecretProvider;
-import org.tinyradius.server.handler.ServerPacketCodec;
 
 import java.net.InetSocketAddress;
 
@@ -78,7 +77,7 @@ public final class KeycloakRadiusServer
                                             RadiusServerSettings radiusSettings) {
         SecretProvider secretProvider = new KeycloakSecretProvider();
         final PacketEncoder packetEncoder = createPacketEncoder(session);
-        final ServerPacketCodec serverPacketCodec = new ServerPacketCodec(packetEncoder,
+        final RadiusDatagramCodec serverPacketCodec = new RadiusDatagramCodec(packetEncoder,
                 secretProvider);
         return new RadiusServer(bootstrap,
                 new ChannelInitializer<DatagramChannel>() {

@@ -39,7 +39,7 @@ tests.
 | V1.2.9 | 2 | Regular expressions | Met | No pattern is built from input; the only patterns are constants. |
 | V1.3.1 | 1 | HTML sanitising | N/A | No HTML input. |
 | V1.3.2 | 1 | No dynamic code execution | Met | None in the plugin. JavaScript policies are a Keycloak feature the administrator enables. |
-| V1.3.3 | 2 | Sanitise for dangerous contexts | Met | Values from packets are sanitised before logging (`LogText`). |
+| V1.3.3 | 2 | Sanitise for dangerous contexts | Met | Values from packets are sanitised before logging (`LogText`, `LogContentIT`). |
 | V1.3.4 | 2 | SVG | N/A | Not used. |
 | V1.3.5 | 2 | Template or markup content from users | N/A | Not used. |
 | V1.3.6 | 2 | Server-side request forgery | Met | Outbound packets go only to `upstreams`, a configured `coaAddress` or the authenticated source address; never to an address taken from a request (finding H16). |
@@ -336,12 +336,12 @@ tests.
 | V16.2.2 | 2 | Synchronised time, time zone | Operator | hardening.md section 7; audit-events.md recommendations. |
 | V16.2.3 | 2 | Only documented log destinations | Met | Keycloak events and the Keycloak server log. |
 | V16.2.4 | 2 | Machine-readable format | Keycloak | Keycloak JSON logging. |
-| V16.2.5 | 2 | Sensitive data not logged | Met | No passwords, codes, secrets or packet contents (finding H12). |
+| V16.2.5 | 2 | Sensitive data not logged | Met | No passwords, codes, secrets or packet contents, at any log level (findings H12, L4). The log of every integration run, at `TRACE`, is searched for them (`ContainerLogCheck`). |
 | V16.3.1 | 2 | Authentication logged | Met | `LOGIN` and `LOGIN_ERROR` with the final outcome. |
 | V16.3.2 | 2 | Failed authorisation logged | Met | Rule and upstream rejections as `LOGIN_ERROR access_denied`; refused REST calls and realm violations as warnings. |
 | V16.3.3 | 2 | Security events and bypass attempts | Met | Dropped packets, accounting without proof, refused connections. |
 | V16.3.4 | 2 | Unexpected errors and control failures | Met | TLS failures, undecryptable credentials, refused Disconnect-Requests. |
-| V16.4.1 | 2 | Log injection | Met | Values from packets are sanitised (`LogText`, `LogTextTest`). |
+| V16.4.1 | 2 | Log injection | Met | Values from packets are sanitised (`LogText`, `LogTextTest`); line breaks sent in packets forge no record (`LogContentIT`), and every line of the log of an integration run must be a record (`ContainerLogCheck`). |
 | V16.4.2 | 2 | Logs protected | Operator | Deployment. |
 | V16.4.3 | 2 | Logs sent to a separate system | Operator | Deployment; recommended in hardening.md. |
 | V16.5.1 | 2 | Generic error messages | Met | Every refusal is the same Access-Reject; the reason is only in the event. |
@@ -442,6 +442,7 @@ external review of 2.0 (the numbers are those of that review).
 | E16 | A remaining password works where the browser flow is passwordless | Accepted risk R12, documented | |
 | E17 | Unmaintained RADIUS library | Accepted risk R7 (same as L1) | see radius-conformity.md |
 | L3 | Vendor attributes wrapped twice when the proxy merged two Access-Accepts (found while testing E7) | Fixed | unit |
+| L4 | With `DEBUG` for `org.tinyradius` the library wrote every received packet to the log, each attribute raw on a line of its own: line breaks from a packet forged records, and the proof in `Class` and CHAP or MSCHAPv2 material were readable (found by the log check of the integration tests) | Fixed: the plugin decodes UDP packets itself and logs kind, identifier and peer only | `LogContentIT`, `ContainerLogCheck`, unit |
 
 Known limits of the evidence: the workflows have not yet run on GitHub; the database
 migration was tested on H2 only; there is no flood test against a running server; stored
