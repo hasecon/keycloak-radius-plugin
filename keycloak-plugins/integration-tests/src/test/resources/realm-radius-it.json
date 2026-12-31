@@ -1,5 +1,12 @@
 {
   "realm": "radius-it",
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 1000,
+  "waitIncrementSeconds": 1,
+  "maxFailureWaitSeconds": 1,
+  "quickLoginCheckMilliSeconds": 1,
+  "minimumQuickLoginWaitSeconds": 1,
   "enabled": true,
   "sslRequired": "none",
   "clients": [
@@ -300,6 +307,28 @@
       ],
       "realmRoles": [
         "proxied-legacy"
+      ]
+    },
+    {
+      "username": "rita",
+      "enabled": true,
+      "firstName": "Rita",
+      "lastName": "Example",
+      "email": "rita@example.test",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "rita-Password-1",
+          "temporary": false
+        },
+        {
+          "id": "it-rita-radius-password",
+          "type": "radius-password",
+          "userLabel": "as version 1.x stored it: readable",
+          "secretData": "{\"password\": \"rita-Radius-Password-1\"}",
+          "credentialData": "{}"
+        }
       ]
     },
     {

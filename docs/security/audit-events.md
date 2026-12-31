@@ -23,7 +23,7 @@ which the device chooses itself.
 | `LOGIN` | | Access-Accept was sent. Logged after the attribute rules and the upstream proxy have agreed, so it is the final outcome |
 | `LOGIN_ERROR` | `invalid_user_credentials` | wrong password or OTP code |
 | `LOGIN_ERROR` | `access_denied` | the password was right, but an attribute rule (`REJECT_`, `ACCEPT_`, `REJECT_RADIUS`) or the upstream RADIUS server rejected |
-| `LOGIN_ERROR` | `Login to RADIUS <user> refused: <reason>` | refused before the password was checked. Reasons: user does not exist, user is disabled, user has a pending required action, password has expired, locked out, second factor that RADIUS cannot use. The reason is only in the event; the device receives the same Access-Reject in every case |
+| `LOGIN_ERROR` | `Login to RADIUS <user> refused: <reason>` | refused before the password was checked. Reasons: brute force detection is off for the realm, user does not exist, user is disabled, user has a pending required action, password has expired, locked out, second factor that RADIUS cannot use. The reason is only in the event; the device receives the same Access-Reject in every case |
 | `LOGIN_ERROR` | `No enabled client with the radius protocol was found` | the realm has no enabled RADIUS client |
 | `UPDATE_CREDENTIAL` | | a user set their RADIUS password (required action). The detail `credential_type` is `radius-password` |
 | `UPDATE_CREDENTIAL_ERROR` | `password_missing`, `password_confirm_error`, `password_rejected` | the new RADIUS password was refused; `password_rejected` has the policy reason |
@@ -45,7 +45,8 @@ Messages worth alerting on. Repeats are rate limited where an attacker controls 
 | WARN | `RADIUS packet from <address> dropped: <reason>` | Reasons: the sender is not listed under `clients`; wrong Message-Authenticator; wrong Request Authenticator; it is malformed. Logged once a minute per address and at most 20 times a minute in total, the rest at debug level; a line `<n> more RADIUS packets from other senders were dropped` gives the number that was left out. A wrong authenticator usually means a secret mismatch; from an unknown address it can be probing |
 | WARN | `RADIUS client "<name>" asked for realm ...` | a device tried a realm it is not bound to |
 | WARN | `RADIUS login refused: realm ... is disabled` | |
-| WARN | `Accounting ... ignored` / `Accounting Start ... creates no session` | accounting for an unknown or disabled realm, client or user, or without proof of a login |
+| WARN | `Accounting ... ignored` / `Accounting Start ... creates no session` | accounting for an unknown or disabled realm, client or user, without proof of a login, or with a proof that already started another session |
+| WARN | `MSCHAPv2 needs an MS-CHAP-Challenge of 16 bytes ...` | a request with MSCHAPv2 attributes of the wrong length was refused |
 | WARN | `Rule ... names the RADIUS attribute ... which is not in the dictionary` | a rule could not be evaluated and was treated as a refusal: fix the attribute name |
 | WARN | `otpWithoutPassword is ignored for realm ...` | the realm has no brute force detection |
 | WARN | `RadSec connection from <address> refused` / `closed` | no or unknown client certificate, connection limit, malformed packet |
@@ -58,6 +59,9 @@ Messages worth alerting on. Repeats are rate limited where an attacker controls 
 | WARN | `"Update Radius Password" is skipped for user ...` | the action is pending but no encryption key is configured |
 | ERROR | `the RADIUS password of ... cannot be used` | a stored RADIUS password cannot be decrypted: wrong or missing encryption key |
 | WARN (start) | `client "<name>" does not require Message-Authenticator` | a client is open to BlastRADIUS |
+| WARN (start) | `client "<name>" may authenticate against every realm` | a client has `"realms": ["*"]`, or comes from `radiusIpAccess` or `allowAnyClient` |
+| WARN (start) | `"requireBruteForceDetection" is off` | realms without brute force detection are served |
+| WARN (start) | `... holds the shared secrets and has the permissions ...` | `radius.config` can be read by every account, or changed by others than its owner |
 | WARN (start) | `client "<name>" allows a legacy protocol` | CHAP or MSCHAPv2 is allowed |
 | WARN (start) | `"allowAnyClient" is on` | every address that knows the secret is trusted |
 | ERROR (start) | `radius.config: ...` | the configuration was refused; Keycloak does not start |

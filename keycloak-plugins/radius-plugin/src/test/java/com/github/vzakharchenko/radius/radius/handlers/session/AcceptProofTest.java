@@ -83,6 +83,44 @@ public class AcceptProofTest extends AbstractRadiusTest {
     }
 
     @Test
+    public void proofWithAnotherRandomNumberIsRefused() {
+        byte[] proof = proofOfAnAccept();
+        proof[12] ^= 1; // the first byte after the time
+        assertFalse(accepted(proof));
+    }
+
+    /** Otherwise two logins of a user in the same second would share one proof. */
+    @Test
+    public void twoProofsOfTheSameSecondDiffer() {
+        long now = Time.currentTimeSeconds();
+        byte[] first = AcceptProof.issue(session, realmModel, userModel, now);
+        byte[] second = AcceptProof.issue(session, realmModel, userModel, now);
+        assertFalse(Arrays.equals(first, second));
+        assertTrue(accepted(first));
+        assertTrue(accepted(second));
+    }
+
+    @Test
+    public void proofIsTakenByTheFirstAccountingSession() {
+        byte[] proof = proofOfAnAccept();
+        assertTrue(AcceptProof.claim(session, proof, "session-1"));
+        assertTrue(AcceptProof.claim(session, proof, "session-1"), "a repeated Start");
+        assertFalse(AcceptProof.claim(session, proof, "session-2"));
+        assertFalse(AcceptProof.claim(session, proof, null));
+        assertTrue(AcceptProof.claim(session, proofOfAnAccept(), "session-2"));
+    }
+
+    @Test
+    public void foundProofIsTheOneOfThisServer() {
+        byte[] proof = proofOfAnAccept();
+        accounting.addAttribute(Attributes.createAttribute(realDictionary, -1, CLASS,
+                "OU=staff;".getBytes()));
+        accounting.addAttribute(Attributes.createAttribute(realDictionary, -1, CLASS, proof));
+        assertEquals(AcceptProof.find(accounting, session, realmModel, userModel).orElseThrow(),
+                proof);
+    }
+
+    @Test
     public void proofWithAnotherTimeIsRefused() {
         byte[] proof = proofOfAnAccept();
         proof[11] ^= 1; // the last byte of the time

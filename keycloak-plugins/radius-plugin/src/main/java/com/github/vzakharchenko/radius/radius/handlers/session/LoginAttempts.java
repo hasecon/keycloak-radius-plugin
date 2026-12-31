@@ -1,5 +1,6 @@
 package com.github.vzakharchenko.radius.radius.handlers.session;
 
+import com.github.vzakharchenko.radius.configuration.RadiusConfigHelper;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
@@ -26,6 +27,22 @@ public final class LoginAttempts {
     private static BruteForceProtector protector(KeycloakSession session, RealmModel realm) {
         return realm.isBruteForceProtected()
                 ? session.getProvider(BruteForceProtector.class) : null;
+    }
+
+    /**
+     * Without brute force detection nothing limits the number of guesses: Keycloak neither
+     * counts the failed RADIUS logins nor locks the account. Such a realm is not served,
+     * unless radius.config says otherwise.
+     *
+     * @return why no RADIUS login is possible in this realm, or null
+     */
+    public static String detectionGap(RealmModel realm) {
+        boolean required = RadiusConfigHelper.getConfig().getRadiusSettings()
+                .isRequireBruteForceDetection();
+        return required && !realm.isBruteForceProtected()
+                ? "brute force detection is off for realm " + realm.getName() + "; switch it "
+                + "on in Keycloak (Realm settings, Security defenses), or set "
+                + "\"requireBruteForceDetection\": false in radius.config" : null;
     }
 
     /**

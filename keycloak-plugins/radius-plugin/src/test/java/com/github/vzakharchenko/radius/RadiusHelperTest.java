@@ -339,12 +339,65 @@ public class RadiusHelperTest extends AbstractRadiusTest {
         long before = System.currentTimeMillis();
 
         assertEquals(RadiusHelper.getCurrentPassword(realmModel, userModel), "secret");
-        verify(subjectCredentialManager).updateStoredCredential(undated);
+        // once for the date, once for the encryption
+        verify(subjectCredentialManager, times(2)).updateStoredCredential(undated);
         assertTrue(undated.getCreatedDate() >= before);
 
         // from here on it ages like any other password
         assertEquals(RadiusHelper.getCurrentPassword(realmModel, userModel), "secret");
-        verify(subjectCredentialManager).updateStoredCredential(undated);
+        verify(subjectCredentialManager, times(2)).updateStoredCredential(undated);
+    }
+
+    private CredentialModel storedBy1x() {
+        CredentialModel readable = ModelBuilder.createCredentialModel(1L);
+        when(subjectCredentialManager
+                .getStoredCredentialsByTypeStream(RadiusCredentialModel.TYPE))
+                .thenAnswer(i -> Stream.of(readable));
+        return readable;
+    }
+
+    /**
+     * Version 1.x stored the RADIUS password readable. It does not stay that way until the
+     * user sets a new one: the first use encrypts it.
+     */
+    @Test
+    public void readablePasswordOf1xIsEncryptedAtItsFirstUse() {
+        CredentialModel readable = storedBy1x();
+        assertFalse(readable.getSecretData().contains("enc:v1:"));
+
+        assertEquals(RadiusHelper.getCurrentPassword(userModel), "secret");
+
+        verify(subjectCredentialManager).updateStoredCredential(readable);
+        assertTrue(readable.getSecretData().contains("enc:v1:"), "stored encrypted");
+        assertFalse(readable.getSecretData().contains("secret"), "no readable password");
+        assertEquals(RadiusCredentialModel.createFromCredentialModel(readable)
+                .getSecret().getPassword(), "secret");
+
+        assertEquals(RadiusHelper.getCurrentPassword(userModel), "secret");
+        verify(subjectCredentialManager).updateStoredCredential(readable);
+    }
+
+    /** PAP only, no key: the password of 1.x keeps working, and stays as it is. */
+    @Test
+    public void readablePasswordOf1xStaysAsItIsWithoutAKey() {
+        CredentialModel readable = storedBy1x();
+        String before = readable.getSecretData();
+        RadiusServerSettings noKey = ModelBuilder.createRadiusServerSettings();
+        noKey.setCredentialKey(null);
+        when(configuration.getRadiusSettings()).thenReturn(noKey);
+
+        assertEquals(RadiusHelper.getCurrentPassword(userModel), "secret");
+
+        verify(subjectCredentialManager, never()).updateStoredCredential(any());
+        assertEquals(readable.getSecretData(), before);
+    }
+
+    @Test
+    public void encryptedPasswordIsNotWrittenAgain() {
+        String sealed = RadiusCredentialModel.createFromValues("pass-1", "1").getSecretData();
+        CredentialModel stored = ModelBuilder.createCredentialModel(1L, sealed);
+        assertFalse(RadiusCredentialModel.sealStored(stored));
+        assertEquals(stored.getSecretData(), sealed);
     }
 
     @Test
@@ -357,7 +410,9 @@ public class RadiusHelperTest extends AbstractRadiusTest {
                 .getStoredCredentialsByTypeStream(RadiusCredentialModel.TYPE))
                 .thenAnswer(i -> Stream.of(undated));
         assertEquals(RadiusHelper.getCurrentPassword(realmModel, userModel), "secret");
-        verify(subjectCredentialManager, never()).updateStoredCredential(any());
+        // written once, to encrypt it; it still gets no date
+        verify(subjectCredentialManager).updateStoredCredential(undated);
+        assertNull(undated.getCreatedDate());
         assertNull(undated.getCreatedDate());
     }
 }

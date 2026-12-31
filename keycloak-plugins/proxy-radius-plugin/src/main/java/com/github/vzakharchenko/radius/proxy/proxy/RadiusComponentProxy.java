@@ -8,10 +8,14 @@ import com.github.vzakharchenko.radius.proxy.providers.IRadiusProxyEndpointProvi
 import com.github.vzakharchenko.radius.radius.client.RadiusRequester;
 import org.jboss.logging.Logger;
 import org.keycloak.models.KeycloakSession;
+import org.tinyradius.attribute.AttributeType;
 import org.tinyradius.attribute.RadiusAttribute;
+import org.tinyradius.attribute.VendorSpecificAttribute;
 import org.tinyradius.packet.AccessRequest;
 import org.tinyradius.packet.RadiusPacket;
 import org.tinyradius.packet.RadiusPackets;
+
+import java.util.stream.Stream;
 
 import static org.tinyradius.packet.PacketType.ACCESS_ACCEPT;
 import static org.tinyradius.packet.PacketType.ACCESS_REJECT;
@@ -75,7 +79,8 @@ public class RadiusComponentProxy implements IComponentProxy {
     private RadiusPacket forward(RadiusPacket request, RadiusUpstream upstream,
                                  RadiusPacket answer) {
         try {
-            return answerHandler(request, answer, client.request(request, upstream));
+            return answerHandler(request, answer, client.request(request, upstream),
+                    upstream);
         } catch (RuntimeException e) {
             LOGGER.error("request to " + upstream + " failed", e);
             return upstreamFailed(request, answer);
@@ -90,11 +95,14 @@ public class RadiusComponentProxy implements IComponentProxy {
     /**
      * An Access-Request is only accepted when Keycloak and the upstream server both accept it.
      * Anything else the upstream server may answer (reject, challenge, nothing) is a reject,
-     * and a reject carries no attributes.
+     * and a reject carries no attributes. Of an accept, the attributes of the upstream server
+     * are added to those of Keycloak: all of them, or the ones radius.config lists for that
+     * server under "replyAttributes".
      */
     protected RadiusPacket answerHandler(RadiusPacket request,
                                          RadiusPacket answer,
-                                         RadiusPacket proxyAnswer) {
+                                         RadiusPacket proxyAnswer,
+                                         RadiusUpstream upstream) {
         if (proxyAnswer == null) {
             return upstreamFailed(request, answer);
         }
@@ -107,10 +115,29 @@ public class RadiusComponentProxy implements IComponentProxy {
         }
         RadiusPacket accept = RadiusPackets.create(answer.getDictionary(),
                 ACCESS_ACCEPT, answer.getIdentifier());
-        answer.getAttributes().forEach(accept::addAttribute);
-        proxyAnswer.getAttributes().stream().filter(attribute -> !isHopByHop(attribute))
+        single(answer).forEach(accept::addAttribute);
+        single(proxyAnswer)
+                .filter(attribute -> !isHopByHop(attribute) && isListed(attribute, upstream))
                 .forEach(accept::addAttribute);
         return accept;
+    }
+
+    /**
+     * The attributes of a packet one by one, those inside a Vendor-Specific attribute
+     * included. A packet wraps every vendor attribute that is added to it in a
+     * Vendor-Specific attribute of its own; adding a whole Vendor-Specific attribute would
+     * wrap it a second time, and the device could not read it.
+     */
+    private static Stream<RadiusAttribute> single(RadiusPacket packet) {
+        return packet.getAttributes().stream().flatMap(attribute ->
+                attribute instanceof VendorSpecificAttribute
+                        ? ((VendorSpecificAttribute) attribute).getSubAttributes().stream()
+                        : Stream.of(attribute));
+    }
+
+    private static boolean isListed(RadiusAttribute attribute, RadiusUpstream upstream) {
+        AttributeType type = attribute.getAttributeType();
+        return upstream.allowsReplyAttribute(type == null ? null : type.getName());
     }
 
     private static boolean isHopByHop(RadiusAttribute attribute) {

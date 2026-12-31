@@ -188,6 +188,33 @@ public class RadSecIT extends AbstractRadiusIT {
         }
     }
 
+    /**
+     * A session belongs to the device that started it. Another device, here the one that
+     * connects over TLS, cannot end it by naming the user and the Acct-Session-Id.
+     */
+    @Test
+    public void anotherDeviceCannotStopASession() throws Exception {
+        String realm = RadiusIntegrationEnvironment.REALM;
+        String sessionId = "udp-" + UUID.randomUUID();
+        int before = env().admin().sessionCount(realm, ALICE);
+        assertNotNull(env().accountingClient().sendAccountingRequest(accountingRecord(ALICE, 1,
+                sessionId, classOfALogin(ALICE, ALICE_PASSWORD))));
+        assertEquals(env().admin().sessionCount(realm, ALICE), before + 1);
+        try (RadSecTestClient other = connect()) {
+            byte[] stop = other.codec().encodeAccountingRequest(
+                    other.codec().accountingRequest(ALICE, 2, sessionId));
+            other.send(stop);
+            assertNotNull(other.receive(authenticatorOf(stop)), "no answer to the Stop");
+            assertEquals(env().admin().sessionCount(realm, ALICE), before + 1,
+                    "a device ended the session of another device");
+        } finally {
+            env().accountingClient().sendAccountingRequest(
+                    accountingRecord(ALICE, 2, sessionId, java.util.List.of()));
+        }
+        assertEquals(env().admin().sessionCount(realm, ALICE), before,
+                "the device that started the session can end it");
+    }
+
     /** The proof is bound to the device: a login over UDP proves nothing over TLS. */
     @Test
     public void loginThroughAnotherDeviceStartsNoSessionOverTls() throws Exception {

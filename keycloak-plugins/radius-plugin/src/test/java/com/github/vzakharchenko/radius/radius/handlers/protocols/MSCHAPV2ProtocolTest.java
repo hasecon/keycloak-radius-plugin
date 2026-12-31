@@ -5,6 +5,7 @@ import com.github.vzakharchenko.radius.test.AbstractRadiusTest;
 import org.apache.commons.codec.DecoderException;
 import org.apache.commons.codec.binary.Hex;
 import org.testng.annotations.BeforeMethod;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import org.tinyradius.attribute.Attributes;
 import org.tinyradius.attribute.RadiusAttribute;
@@ -77,6 +78,53 @@ public class MSCHAPV2ProtocolTest extends AbstractRadiusTest {
 
         MSCHAPV2Protocol chapProtocol = new MSCHAPV2Protocol(request, session);
         assertFalse(chapProtocol.verifyPassword(PasswordData.create("1")));
+    }
+
+    private MSCHAPV2Protocol protocolWith(String response, String challenge) {
+        AccessRequest request = new AccessRequest(realDictionary, 0, new byte[16]);
+        request.setUserName(username);
+        VendorSpecificAttribute microsoft = new VendorSpecificAttribute(realDictionary, 311);
+        if (response != null) {
+            microsoft.addSubAttribute(Attributes.createAttribute(realDictionary, 311, 25,
+                    DatatypeConverter.parseHexBinary(response)));
+        }
+        if (challenge != null) {
+            microsoft.addSubAttribute(Attributes.createAttribute(realDictionary, 311, 11,
+                    DatatypeConverter.parseHexBinary(challenge)));
+        }
+        request.getAttributes().add(microsoft);
+        return new MSCHAPV2Protocol(request, session);
+    }
+
+    @DataProvider(name = "wrongLengths")
+    public Object[][] wrongLengths() {
+        return new Object[][]{
+                {"0000", msChapChallenge},                       // response far too short
+                {msChap2Response.substring(2), msChapChallenge}, // one byte short
+                {msChap2Response + "00", msChapChallenge},       // one byte long
+                {"", msChapChallenge},
+                {msChap2Response, "72d5"},                       // challenge too short
+                {msChap2Response, msChapChallenge + "00"},
+                {msChap2Response, null},
+                {null, msChapChallenge},
+        };
+    }
+
+    /**
+     * Attributes of another length than the protocol prescribes are refused before anything
+     * is copied from them; the request ends in an Access-Reject, not in an exception.
+     */
+    @Test(dataProvider = "wrongLengths")
+    public void attributeOfTheWrongLengthIsRefused(String response, String challenge) {
+        MSCHAPV2Protocol protocol = protocolWith(response, challenge);
+        assertFalse(protocol.verifyPassword(PasswordData.create(password)));
+        assertFalse(protocol.verifyProtocolPassword(password));
+    }
+
+    @Test
+    public void attributesOfTheRightLengthAreStillAccepted() {
+        assertTrue(protocolWith(msChap2Response, msChapChallenge)
+                .verifyPassword(PasswordData.create(password)));
     }
 
     @Test

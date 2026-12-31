@@ -1,7 +1,9 @@
 package com.github.vzakharchenko.radius.radius.handlers.session;
 
 import com.github.vzakharchenko.radius.radius.handlers.KeycloakSecretProvider;
+import com.github.vzakharchenko.radius.models.RadiusServerSettings;
 import com.github.vzakharchenko.radius.test.AbstractRadiusTest;
+import com.github.vzakharchenko.radius.test.ModelBuilder;
 import org.keycloak.credential.CredentialModel;
 import org.keycloak.models.credential.OTPCredentialModel;
 import org.keycloak.models.credential.WebAuthnCredentialModel;
@@ -22,6 +24,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertNotNull;
+import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertTrue;
 
 /**
@@ -67,13 +71,38 @@ public class LoginLockoutTest extends AbstractRadiusTest {
         assertFalse(init());
     }
 
+    /**
+     * Without brute force detection Keycloak neither counts failed RADIUS logins nor locks
+     * the account, so a password could be guessed without limit. Such a realm is not served.
+     */
     @Test
-    public void realmWithoutBruteForceDetectionIsNotAsked() {
+    public void realmWithoutBruteForceDetectionIsRefused() {
+        when(realmModel.isBruteForceProtected()).thenReturn(false);
+        assertFalse(init());
+        assertNotNull(LoginAttempts.detectionGap(realmModel));
+        assertTrue(LoginAttempts.detectionGap(realmModel)
+                .contains("requireBruteForceDetection"));
+        verifyNoInteractions(protector);
+    }
+
+    /** The administrator can take the risk, with "requireBruteForceDetection": false. */
+    @Test
+    public void realmWithoutBruteForceDetectionIsServedWhenTheConfigurationSaysSo() {
+        RadiusServerSettings settings = ModelBuilder.createRadiusServerSettings();
+        settings.setRequireBruteForceDetection(false);
+        when(configuration.getRadiusSettings()).thenReturn(settings);
         when(realmModel.isBruteForceProtected()).thenReturn(false);
         when(protector.isTemporarilyDisabled(session, realmModel, userModel)).thenReturn(true);
+        assertNull(LoginAttempts.detectionGap(realmModel));
         assertTrue(init());
         initialization.afterAuth(AuthOutcome.WRONG_CREDENTIALS, session, subject());
         verifyNoInteractions(protector);
+    }
+
+    @Test
+    public void realmWithBruteForceDetectionHasNoGap() {
+        assertNull(LoginAttempts.detectionGap(realmModel));
+        assertTrue(ModelBuilder.createRadiusServerSettings().isRequireBruteForceDetection());
     }
 
     @Test

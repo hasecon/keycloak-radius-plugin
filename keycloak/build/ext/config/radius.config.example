@@ -2,6 +2,7 @@
   "authPort": 1812,
   "accountPort": 1813,
   "useUdpRadius": true,
+  "requireBruteForceDetection": true,
   "clients": [
     {
       "name": "example-switch",

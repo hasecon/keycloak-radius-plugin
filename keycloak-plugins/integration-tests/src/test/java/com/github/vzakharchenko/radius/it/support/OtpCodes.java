@@ -30,7 +30,14 @@ public final class OtpCodes {
 
     /** The code of the current period. */
     public static String totp(String secret) {
-        return hotp(secret, System.currentTimeMillis() / 1000 / PERIOD_SECONDS);
+        return totp(secret, 0);
+    }
+
+    /**
+     * The code a token shows whose clock is a number of periods ahead (or, negative, behind).
+     */
+    public static String totp(String secret, int periodsAhead) {
+        return hotp(secret, System.currentTimeMillis() / 1000 / PERIOD_SECONDS + periodsAhead);
     }
 
     /** Seconds until the current TOTP period ends. */

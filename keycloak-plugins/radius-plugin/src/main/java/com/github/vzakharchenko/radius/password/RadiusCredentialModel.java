@@ -75,6 +75,30 @@ public final class RadiusCredentialModel extends CredentialModel {
     }
 
     /**
+     * Encrypts the password of a credential that version 1.x stored readable. The caller
+     * writes the credential back.
+     *
+     * @return true if the credential was changed; false if it is encrypted already, or no key
+     * is configured to encrypt it with
+     */
+    public static boolean sealStored(CredentialModel stored) {
+        try {
+            RadiusSecretData secret = JsonSerialization
+                    .readValue(stored.getSecretData(), RadiusSecretData.class);
+            String password = secret.getPassword();
+            SecretKey key = key();
+            if (password == null || CredentialCipher.isSealed(password) || key == null) {
+                return false;
+            }
+            stored.setSecretData(RadiusLibraryUtils.writeValueAsString(
+                    new RadiusSecretData(CredentialCipher.seal(password, key))));
+            return true;
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
      * @return true if a RADIUS password can be stored: the key that encrypts it is configured
      */
     public static boolean canStore() {

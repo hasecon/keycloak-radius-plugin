@@ -60,7 +60,8 @@ cat > "$work/radius.config" <<JSON
   "accountPort": 1813,
   "useUdpRadius": true,
   "clients": [
-    { "name": "smoke-test", "addresses": ["0.0.0.0/0"], "sharedSecret": "$secret" }
+    { "name": "smoke-test", "addresses": ["0.0.0.0/0"], "sharedSecret": "$secret",
+      "realms": ["Radius-Realm-example"] }
   ],
   "radsec": { "useRadSec": false },
   "coa": { "port": 3799, "useCoA": false }

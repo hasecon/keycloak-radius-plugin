@@ -28,6 +28,12 @@ their secrets are not visible to realm administrators:
 | `authPort`, `accountingPort` | 1812, 1813 | |
 | `sharedSecret` | required | same rules as for a client: at least 16 characters, no defaults |
 | `requireMessageAuthenticator` | `true` | reject replies without a valid Message-Authenticator |
+| `replyAttributes` | all | names of the attributes of the upstream Access-Accept that are passed on to the device, as the dictionary spells them (upper and lower case do not matter), for example `["Session-Timeout", "Framed-IP-Address"]`. An empty list passes on nothing: the upstream then only accepts or rejects |
+
+When both accept, the device gets the attributes of Keycloak and those of the upstream server.
+Without `replyAttributes` that is everything the upstream sends, including attributes that
+grant rights on the device (a group, a VLAN, a privilege level). Set the list for an upstream
+that is not under your own control. Attributes that Keycloak adds itself are never filtered.
 
 ## Choosing the upstream
 

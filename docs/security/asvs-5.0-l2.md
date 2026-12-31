@@ -142,7 +142,7 @@ tests.
 | V6.2.10 | 2 | No forced rotation | Operator | Passwords expire only if the realm policy says so; the plugin then follows it. |
 | V6.2.11 | 2 | Word list enforced | Operator | Realm password policy. |
 | V6.2.12 | 2 | Breached password check | Operator | Realm password policy (deny list file); Keycloak has no online breach check. |
-| V6.3.1 | 1 | Brute force controls implemented | Met | Finding K3; `LockoutIT`. |
+| V6.3.1 | 1 | Brute force controls implemented | Met | Finding K3; `LockoutIT`. A realm without brute force detection is not served (finding E1), unless `requireBruteForceDetection` is switched off. |
 | V6.3.2 | 1 | No default accounts | Met | No accounts, no default secrets; known default secrets are refused at start (finding H14). |
 | V6.3.3 | 2 | Multi-factor authentication | **Partial** | Password plus OTP is supported and enforced for every user who has an OTP credential. Whether all users must have one is realm configuration. No phishing-resistant factor over RADIUS (residual risk R3). |
 | V6.3.4 | 2 | Consistent strength across pathways | Met | Lockout, disabled accounts, required actions and password expiry apply to RADIUS as to the browser (findings H1, H6; `AccountStateIT`). Residual risk R4. |
@@ -150,7 +150,7 @@ tests.
 | V6.4.2 | 1 | No hints or secret questions | N/A | None. |
 | V6.4.3 | 2 | Password reset | Keycloak | Keycloak. |
 | V6.4.4 | 2 | Lost factor | Operator | Organisational process; Keycloak credential management. |
-| V6.5.1 | 2 | One-time codes usable once | Met | Finding H5; `OtpIT`. |
+| V6.5.1 | 2 | One-time codes usable once | Met | Finding H5; `OtpIT`. A login that needed a code is refused when the code cannot be used up (finding E3). |
 | V6.5.2 | 2 | Lookup secrets hashed | Keycloak | Recovery codes are Keycloak's and are not accepted over RADIUS. |
 | V6.5.3 | 2 | OTP seeds from a CSPRNG | Keycloak | Keycloak. |
 | V6.5.4 | 2 | Entropy of codes | Keycloak | Keycloak OTP policy (6 or 8 digits). |
@@ -383,7 +383,8 @@ tests.
 
 ## Findings of the 2.0 code review
 
-K = critical, H = high, M = medium and low (grouped), L = found later.
+K = critical, H = high, M = medium and low (grouped), L = found later, E = found by the
+external review of 2.0 (the numbers are those of that review).
 
 | Id | Finding | Status | Evidence |
 |---|---|---|---|
@@ -409,7 +410,7 @@ K = critical, H = high, M = medium and low (grouped), L = found later.
 | H12 | RadSec framing, limits, payload logging | Fixed | `RadSecIT`, unit |
 | H13 | Docker image: unverified download, logged secret, old base | Fixed | image smoke test |
 | H14 | Default shared secret | Fixed | unit, image smoke test |
-| H15 | Secrets and RADIUS passwords in plain text in the database | Fixed | unit (no integration test for encryption and expiry) |
+| H15 | Secrets and RADIUS passwords in plain text in the database | Fixed | unit; `PapAuthenticationIT` (a password of 1.x before and after it is encrypted; no integration test for expiry) |
 | H16 | CoA destination from the packet or DNS; narrow columns | Fixed | `DisconnectIT` |
 | M1 | Answer sent before commit; success logged before rules; accounting acknowledged on failure | Fixed | `LockoutIT`, `ProxyIT`, unit |
 | M2 | Accounting created sessions without authentication | Fixed | `AccountingIT` |
@@ -418,11 +419,29 @@ K = critical, H = high, M = medium and low (grouped), L = found later.
 | M5 | RADIUS password without realm policy or expiry | Fixed | unit |
 | M6 | Cluster lock key, blocking I/O in a transaction, no retention or indexes | Fixed | `DisconnectIT` (H2 database only) |
 | M7 | Non-constant comparisons, modulo bias | Fixed | unit |
-| M8 | CI: unpinned actions, no permissions, signing password on the command line | Fixed | workflows (not yet run on GitHub) |
+| M8 | CI: unpinned actions, no permissions, signing password on the command line | Fixed | workflows |
 | M9 | Dead material: admin theme, CLI scripts, old CI services | Removed |  |
 | M10 | LGPL library shaded without notice | Fixed | `NOTICE` |
 | L1 | Unmaintained RADIUS library (plan phase 3) | Accepted risk R7 | see radius-conformity.md |
 | L2 | Values from packets written to the log unfiltered (found while filling in this matrix) | Fixed | `LogTextTest` |
+| E1 | RADIUS logins without a guessing limit in a realm without brute force detection | Fixed: such a realm is not served | `LockoutIT`, unit |
+| E2 | TOTP codes of a later period refused, where Keycloak accepts them | Fixed | `OtpIT`, unit |
+| E3 | A login passed when its OTP code could not be found to use up | Fixed | unit |
+| E4 | A session password is accepted without OTP | Accepted risk R12, documented | unit |
+| E5 | A client without `realms` could use every realm | Fixed: `realms` is required, `"*"` is explicit | unit |
+| E6 | Device names of 1.x sessions matched any address in a configured range | Fixed: exact address only | unit |
+| E7 | Every attribute of an upstream Access-Accept reached the device | Optional `replyAttributes`; accepted risk R11 without it | unit |
+| E8 | Netty version that Keycloak ships | Not in the plugin: Netty is provided by Keycloak | follows the Keycloak release |
+| E9 | Disconnect replies accepted without Message-Authenticator | By design (RFC 5176); the Response Authenticator is verified. Documentation corrected | unit |
+| E10 | MSCHAPv2 attributes copied without a length check | Fixed | unit |
+| E11 | Accounting Stop accepted from any device | Fixed: only the device that started the session | `RadSecIT`, unit |
+| E12 | `Class` proof usable for several sessions | Fixed: one proof, one session | `AccountingIT`, unit |
+| E13 | RADIUS passwords of 1.x stayed readable until changed | Fixed: encrypted at first use | `PapAuthenticationIT`, unit |
+| E14 | Permissions of `radius.config` not checked | Warning at start | unit |
+| E15 | RadSec default for `requireMessageAuthenticator` | By design, documented in the RadSec README | |
+| E16 | A remaining password works where the browser flow is passwordless | Accepted risk R12, documented | |
+| E17 | Unmaintained RADIUS library | Accepted risk R7 (same as L1) | see radius-conformity.md |
+| L3 | Vendor attributes wrapped twice when the proxy merged two Access-Accepts (found while testing E7) | Fixed | unit |
 
 Known limits of the evidence: the workflows have not yet run on GitHub; the database
 migration was tested on H2 only; there is no flood test against a running server; stored

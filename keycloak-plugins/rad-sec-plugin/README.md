@@ -43,6 +43,13 @@ A client has `name`, `realms`, `protocols`, `accounting` and `accountingRequires
 | `subjects` | DNS names or IP addresses from the subjectAltName of the certificate. Exact match, no wildcards. The common name (CN) is not used |
 | `fingerprints` | SHA-256 fingerprints of the certificate (64 hexadecimal characters; colons are allowed) |
 
+`requireMessageAuthenticator` exists for a RadSec client too, but defaults to `false` here,
+unlike for a UDP client. Message-Authenticator is an HMAC with the shared secret, and over TLS
+that secret is the word `radsec`, which everybody knows: the attribute proves nothing. What
+protects a packet on this listener is TLS itself, with the certificate of the device. Set it to
+`true` only for a device that is known to send the attribute; a request without it is then
+dropped.
+
 Keycloak does not start when RadSec is switched on and a file is missing or unreadable, no CA
 is given or no client is listed.
 

@@ -82,6 +82,7 @@ public final class RadSecFactory {
                 require(identities.add(identity), "\"" + identity + "\" is listed for more "
                         + "than one client");
             }
+            NasClientFactory.warnAboutAnyRealm(client.getNasClient());
             clients.add(client);
         }
         return clients;
@@ -109,7 +110,7 @@ public final class RadSecFactory {
                 owner + ": \"" + print + "\" is not a SHA-256 fingerprint"));
         NasClient nasClient = NasClient.builder(name)
                 .secret(RadSecSettings.FIXED_SECRET)
-                .realms(Objects.requireNonNullElse(model.getRealms(), List.of()))
+                .realms(NasClientFactory.realms(owner, model.getRealms()))
                 .protocols(NasClientFactory.protocols(owner, model.getProtocols()))
                 .requireMessageAuthenticator(model.isRequireMessageAuthenticator())
                 .accounting(model.isAccounting())

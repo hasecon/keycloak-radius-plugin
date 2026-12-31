@@ -73,6 +73,8 @@ public abstract class AbstractRadiusTest {
     public static final String REALM_RADIUS_NAME = "RadiusRealmName";
     public static final String CLIENT_ID = "CLIENT_ID";
     public static final String USER = "USER";
+    /** Keycloak's store for single use objects; emptied before each test. */
+    protected final SingleUseObjects singleUseObjects = new SingleUseObjects();
     @Mock
     protected KeycloakSession session;
     @Mock
@@ -282,6 +284,8 @@ public abstract class AbstractRadiusTest {
         userSessionProvider = session.getProvider(UserSessionProvider.class);
         assertNotNull(userSessionProvider);
         when(session.sessions()).thenReturn(userSessionProvider);
+        singleUseObjects.clear();
+        when(session.singleUseObjects()).thenReturn(singleUseObjects);
         when(session.realms()).thenReturn(realmProvider);
         when(clientModel.getRealm()).thenReturn(realmModel);
         when(clientModel.getClientId()).thenReturn(CLIENT_ID);

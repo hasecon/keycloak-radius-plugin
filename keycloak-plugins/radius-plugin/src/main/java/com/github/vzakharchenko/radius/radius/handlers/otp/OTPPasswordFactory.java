@@ -2,6 +2,7 @@ package com.github.vzakharchenko.radius.radius.handlers.otp;
 
 import com.github.vzakharchenko.radius.models.OtpHolder;
 import com.github.vzakharchenko.radius.radius.handlers.session.KeycloakSessionUtils;
+import com.github.vzakharchenko.radius.radius.handlers.session.PasswordData;
 import com.github.vzakharchenko.radius.radius.holder.IRadiusUserInfo;
 import org.keycloak.credential.CredentialModel;
 import org.keycloak.credential.CredentialProvider;
@@ -21,6 +22,8 @@ import static org.keycloak.models.credential.OTPCredentialModel.HOTP;
 import static org.keycloak.models.credential.OTPCredentialModel.TOTP;
 
 public class OTPPasswordFactory implements IOtpPasswordFactory {
+
+    private static final String REQUEST_CODES = "RADIUS_OTP_CODES";
 
     private final Map<String, IOTPPassword> otpPasswordFactories;
 
@@ -65,8 +68,17 @@ public class OTPPasswordFactory implements IOtpPasswordFactory {
                 .toList();
     }
 
+    /**
+     * The codes are worked out once for a request. The code that is consumed after the login
+     * is then one of those the password was checked with, also when a new period starts in
+     * between.
+     */
     @Override
     public OtpPasswordInfo getOTPs(KeycloakSession session) {
+        OtpPasswordInfo known = session.getAttribute(REQUEST_CODES, OtpPasswordInfo.class);
+        if (known != null) {
+            return known;
+        }
         IRadiusUserInfo radiusSessionInfo = KeycloakSessionUtils
                 .getRadiusSessionInfo(session);
         UserModel userModel = radiusSessionInfo.getUserModel();
@@ -77,6 +89,7 @@ public class OTPPasswordFactory implements IOtpPasswordFactory {
         for (CredentialModel credential : credentials) {
             initOTPPasswords(realm, otpPasswordInfo, credential);
         }
+        session.setAttribute(REQUEST_CODES, otpPasswordInfo);
         return otpPasswordInfo;
     }
 
@@ -93,20 +106,33 @@ public class OTPPasswordFactory implements IOtpPasswordFactory {
                 new UserCredentialModel(credId, OTPCredentialModel.TYPE, password));
     }
 
+    /**
+     * Has Keycloak validate the code that was part of the accepted password, which also marks
+     * it as used. A login that needed a code and whose code cannot be consumed is refused: the
+     * code could otherwise be used again.
+     */
     @Override
     public boolean consumeUsedOtp(KeycloakSession session) {
-        String accepted = KeycloakSessionUtils.getRadiusSessionInfo(session)
-                .getActivePassword();
+        IRadiusUserInfo info = KeycloakSessionUtils.getRadiusSessionInfo(session);
+        String accepted = info.getActivePassword();
         if (accepted == null || accepted.isEmpty()) {
             return true;
         }
-        for (OtpHolder holder : getOTPs(session).getOtpHolderMap().values()) {
+        OtpPasswordInfo codes = getOTPs(session);
+        for (OtpHolder holder : codes.getOtpHolderMap().values()) {
             for (String code : holder.getPasswords()) {
                 if (accepted.endsWith(code)) {
                     return validOTP(session, code, holder.getCredentialModel().getId());
                 }
             }
         }
-        return true;
+        return !codes.isUseOtp() || isSessionPassword(info, accepted);
+    }
+
+    /** A password for one session comes from a login in the browser and carries no code. */
+    private static boolean isSessionPassword(IRadiusUserInfo info, String accepted) {
+        List<PasswordData> passwords = info.getPasswords();
+        return passwords != null && passwords.stream().anyMatch(password ->
+                password.isSessionPassword() && accepted.equals(password.getPassword()));
     }
 }

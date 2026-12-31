@@ -59,6 +59,7 @@ public class ModelBuilder {
     public static NasClient ipClient() {
         return NasClient.builder("ip-client")
                 .addresses(List.of(CidrRange.parse(IP))).secret(IP_SECRET)
+                .realms(List.of(NasClient.ANY_REALM))
                 .protocols(EnumSet.allOf(ProtocolType.class)).build();
     }
 
@@ -66,7 +67,8 @@ public class ModelBuilder {
     public static NasClient anyClient(String secret) {
         return NasClient.builder("any-client")
                 .addresses(List.of(CidrRange.parse("0.0.0.0/0"), CidrRange.parse("::/0")))
-                .secret(secret).protocols(EnumSet.allOf(ProtocolType.class))
+                .secret(secret).realms(List.of(NasClient.ANY_REALM))
+                .protocols(EnumSet.allOf(ProtocolType.class))
                 .requireMessageAuthenticator(false).build();
     }
 

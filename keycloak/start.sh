@@ -4,7 +4,8 @@ set -e
 . ./kc-version.sh
 
 # The distribution ships no radius.config. For development one is made here, with a random
-# shared secret, for RADIUS clients on this machine only.
+# shared secret, for RADIUS clients on this machine only. They may use every realm ("*"),
+# which suits a development machine; a real configuration lists the realms of each device.
 radius_config="${kc_dir}/config/radius.config"
 if [ ! -f "$radius_config" ]; then
   secret="$(openssl rand -base64 24)"
@@ -18,7 +19,8 @@ if [ ! -f "$radius_config" ]; then
     {
       "name": "localhost",
       "addresses": ["127.0.0.1", "::1"],
-      "sharedSecret": "$secret"
+      "sharedSecret": "$secret",
+      "realms": ["*"]
     }
   ],
   "radsec": { "useRadSec": false },

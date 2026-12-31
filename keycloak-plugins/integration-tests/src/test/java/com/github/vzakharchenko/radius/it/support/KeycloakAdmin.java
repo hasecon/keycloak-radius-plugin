@@ -170,6 +170,13 @@ public final class KeycloakAdmin {
         put("/realms/" + realm, body);
     }
 
+    /** Switches the brute force detection of a realm on or off. */
+    public void setBruteForceProtected(String realm, boolean on) {
+        ObjectNode body = (ObjectNode) get("/realms/" + realm);
+        body.put("bruteForceProtected", on);
+        put("/realms/" + realm, body);
+    }
+
     public void setUserEnabled(String realm, String username, boolean enabled) {
         String path = "/realms/" + realm + "/users/" + userId(realm, username);
         ObjectNode body = (ObjectNode) get(path);

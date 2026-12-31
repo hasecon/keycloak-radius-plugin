@@ -70,6 +70,26 @@ public class LockoutIT extends AbstractRadiusIT {
         }
     }
 
+    /**
+     * A realm without brute force detection is not served over RADIUS: Keycloak would
+     * neither count the failed logins nor lock the account, so a password could be guessed
+     * without limit. The right password is refused too, and the log says what to do.
+     */
+    @Test
+    public void realmWithoutBruteForceDetectionIsNotServed() {
+        String user = "ruth";
+        KeycloakAdmin admin = env().admin();
+        assertEquals(login(user, password(user)), ACCESS_ACCEPT);
+        admin.setBruteForceProtected(REALM, false);
+        try {
+            assertEquals(login(user, password(user)), ACCESS_REJECT,
+                    "a login in a realm without brute force detection was accepted");
+        } finally {
+            admin.setBruteForceProtected(REALM, true);
+        }
+        assertEquals(login(user, password(user)), ACCESS_ACCEPT);
+    }
+
     @Test
     public void accountIsLockedAfterRepeatedRadiusFailures() {
         String user = "lena";
