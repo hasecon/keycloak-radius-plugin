@@ -348,6 +348,21 @@
       "realmRoles": [
         "proxied-unknown"
       ]
+    },
+    {
+      "username": "nora",
+      "enabled": true,
+      "firstName": "Nora",
+      "lastName": "Example",
+      "email": "nora@example.test",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "nora-Passphrase-that-is-longer-than-two-blocks-1",
+          "temporary": false
+        }
+      ]
     }
   ],
   "roles": {

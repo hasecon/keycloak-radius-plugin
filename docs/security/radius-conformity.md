@@ -101,6 +101,8 @@ What limits the risk meanwhile:
   the library sees a packet;
 - the library's network clients are no longer used; proxy and Disconnect-Requests go through
   the plugin's own client;
+- the User-Password of a PAP request is decoded by the plugin (`radius/wire/PapPassword`):
+  the library cannot read a password of more than 32 bytes;
 - the MSCHAPv2 recognition that the fork added is the only fork-specific behaviour in use.
 
 Path for a later release: depend on `com.globalreachtech:tinyradius-netty` 3.3.x with its

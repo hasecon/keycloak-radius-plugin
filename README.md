@@ -183,6 +183,11 @@ Each realm needs one client with the protocol `radius`:
 
 ## Passwords and protocols
 
+A PAP password, with the OTP code behind it, can be 128 bytes long (RFC 2865). Passwords
+that an external identity provider checks (a login with Google or Entra ID in the browser)
+cannot be used over RADIUS: Keycloak never sees them. Such users need a password in
+Keycloak itself, or a [session password](Examples/OneTimePasswordJSExample).
+
 | Protocol | Keycloak password | LDAP / Kerberos | RADIUS password | Session password | with OTP |
 |---|---|---|---|---|---|
 | PAP | yes | yes | yes | yes | yes |
@@ -240,6 +245,15 @@ the second factor.
 `"otpWithoutPassword": ["pap"]` accepts the code alone. Because that is a single six-digit
 factor, it only works when the realm has brute force detection switched on and the RADIUS
 client in Keycloak has OTP enabled.
+
+To do without OTP for RADIUS in a realm, set the attribute `radius.OTP` of the RADIUS client
+to `false`. Users of that realm then log in over RADIUS with the password alone, also when
+they have an OTP credential; the browser still asks for the code. Version 1.x had a switch
+for this in its admin theme. Without the theme, set the attribute with the admin CLI:
+
+```bash
+bin/kcadm.sh update clients/<id of the RADIUS client> -r <realm> -s 'attributes."radius.OTP"=false'
+```
 
 Example: [OTP password](Examples/OTPPasswordJSExample).
 

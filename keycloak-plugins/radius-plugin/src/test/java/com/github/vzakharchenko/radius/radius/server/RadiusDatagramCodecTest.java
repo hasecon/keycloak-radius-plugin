@@ -74,6 +74,20 @@ public class RadiusDatagramCodecTest extends AbstractRadiusTest {
         assertNull(channel.readOutbound());
     }
 
+    /** More than two blocks of 16 bytes: the library cannot read such a password. */
+    @Test
+    public void passwordOfThreeBlocksReachesTheHandlers() throws Exception {
+        String password = "a-passphrase-that-needs-three-blocks-of-16-bytes";
+        RadiusPacket sent = new AccessRequest(realDictionary, 8, null, "alice", password)
+                .encodeRequest(SECRET);
+        channel.writeInbound(packetEncoder.toDatagram(sent, LOCAL, DEVICE));
+
+        RequestCtx request = channel.readInbound();
+        assertNotNull(request, "no request for the handlers");
+        assertEquals(((AccessRequest) request.getRequest()).getUserPassword(), password);
+        assertNull(channel.readOutbound());
+    }
+
     @Test
     public void packetOfAnUnknownSenderIsIgnored() throws Exception {
         channel.writeInbound(login(STRANGER));

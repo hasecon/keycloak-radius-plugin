@@ -196,6 +196,16 @@ public final class KeycloakAdmin {
         put("/realms/" + realm + "/clients/" + body.get("id").asText(), body);
     }
 
+    public void setClientAttribute(String realm, String clientId, String name, String value) {
+        JsonNode clients = get("/realms/" + realm + "/clients?clientId=" + encode(clientId));
+        if (clients.isEmpty()) {
+            throw new IllegalStateException("no client " + clientId + " in realm " + realm);
+        }
+        ObjectNode body = (ObjectNode) clients.get(0);
+        body.withObject("/attributes").put(name, value);
+        put("/realms/" + realm + "/clients/" + body.get("id").asText(), body);
+    }
+
     public int sessionCount(String realm, String username) {
         return get("/realms/" + realm + "/users/" + userId(realm, username) + "/sessions").size();
     }

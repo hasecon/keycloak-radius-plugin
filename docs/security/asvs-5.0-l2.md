@@ -138,7 +138,7 @@ tests.
 | V6.2.6 | 1 | Masked password fields | Keycloak | Keycloak login theme. |
 | V6.2.7 | 1 | Paste and password managers | Keycloak | Keycloak login theme. |
 | V6.2.8 | 1 | Password verified as received | Met | No truncation or case change. With OTP the documented format is password followed by the code, and the code is split off. |
-| V6.2.9 | 2 | Long passwords | Met | PAP carries up to 128 bytes (RFC 2865); no lower limit is added. |
+| V6.2.9 | 2 | Long passwords | Met | PAP carries up to 128 bytes (RFC 2865), the OTP code included; no lower limit is added (finding L6; `LongPasswordIT`). |
 | V6.2.10 | 2 | No forced rotation | Operator | Passwords expire only if the realm policy says so; the plugin then follows it. |
 | V6.2.11 | 2 | Word list enforced | Operator | Realm password policy. |
 | V6.2.12 | 2 | Breached password check | Operator | Realm password policy (deny list file); Keycloak has no online breach check. |
@@ -444,6 +444,7 @@ external review of 2.0 (the numbers are those of that review).
 | L3 | Vendor attributes wrapped twice when the proxy merged two Access-Accepts (found while testing E7) | Fixed | unit |
 | L4 | With `DEBUG` for `org.tinyradius` the library wrote every received packet to the log, each attribute raw on a line of its own: line breaks from a packet forged records, and the proof in `Class` and CHAP or MSCHAPv2 material were readable (found by the log check of the integration tests) | Fixed: the plugin decodes UDP packets itself and logs kind, identifier and peer only | `LogContentIT`, `ContainerLogCheck`, unit |
 | L5 | The UDP server looked its handlers up on network threads, in the session of the start that Keycloak was closing meanwhile: Keycloak could fail to start, now and then (seen once in the image smoke test) | Fixed: looked up by the starting thread | unit |
+| L6 | A PAP password of more than 32 bytes got no answer: the library reads two blocks of the User-Password attribute and fails on a third. A password of 27 characters with an OTP code behind it was already too long (reported for 1.x, issue 782 of the original project; no test used a password of more than 16 bytes) | Fixed: the password is decoded by the plugin (`PapPassword`) | `LongPasswordIT` (also with FreeRADIUS `radclient`), unit |
 
 Known limits of the evidence: the workflows have not yet run on GitHub; the database
 migration was tested on H2 only; there is no flood test against a running server; stored

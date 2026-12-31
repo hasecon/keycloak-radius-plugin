@@ -64,7 +64,8 @@ public class RadiusDatagramCodec extends ChannelDuplexHandler {
         }
         byte[] wire = ByteBufUtil.getBytes(datagram.content());
         try {
-            RadiusPacket packet = packetEncoder.fromDatagram(datagram, secret);
+            RadiusPacket packet = packetEncoder.fromByteBuf(datagram.content());
+            RequestPasswords.read(packet, secret);
             LOGGER.debugf("%s %d received from %s", PacketType.getPacketTypeName(
                     packet.getType()), packet.getIdentifier(), sender);
             ctx.fireChannelRead(new RequestCtx(packet, new RadiusEndpoint(sender, secret)));
