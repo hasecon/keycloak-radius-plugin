@@ -4,6 +4,8 @@
 #
 #   scripts/check-versions.sh                      # consistency
 #   scripts/check-versions.sh --release v2.0.0-26.8.4   # and: does this tag match the source?
+#
+# A version that is not a SNAPSHOT also needs its release notes, docs/release/<version>.md.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -48,6 +50,13 @@ if [ "${1:-}" = "--release" ]; then
     *-SNAPSHOT) fail "a release cannot be made from a SNAPSHOT version (${plugin})" ;;
   esac
 fi
+
+# a version that can be released has the text of its GitHub release
+case "$plugin" in
+  *-SNAPSHOT) ;;
+  *) [ -s "docs/release/${plugin}.md" ] \
+       || fail "no release notes: docs/release/${plugin}.md is missing or empty" ;;
+esac
 
 [ "$failed" -eq 0 ] || exit 1
 echo "Keycloak ${keycloak}, plugin ${plugin}: consistent"

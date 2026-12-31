@@ -102,6 +102,6 @@ The integration run ends with a check of the Keycloak log (`ContainerLogCheck`, 
 
 ## CI and releases
 
-`.github/workflows/`: `ci.yml` (JDK 21 and 25, integration tests, distribution, image smoke test, examples), CodeQL, dependency review, Trivy, Scorecard, a weekly `keycloak-nightly.yml`, and `release.yml` on tags `v<plugin>-<keycloak>` (JARs with checksums, SBOM and attestation; signed multi-arch image on ghcr.io). Actions are pinned by commit SHA and workflows default to `permissions: contents: read`; keep it that way.
+`.github/workflows/`: `ci.yml` (JDK 21 and 25, integration tests, distribution, image smoke test, examples), CodeQL, dependency review, Trivy, Scorecard, a weekly `keycloak-nightly.yml`, and `release.yml` on tags `v<plugin>-<keycloak>` (JARs with checksums, SBOM and attestation; signed multi-arch image on ghcr.io). A release needs its notes in `docs/release/<plugin version>.md`: that file becomes the text of the GitHub release, so links in it are absolute. A plugin version with a suffix (`2.0.0-rc1`) is published as a pre-release, without the image tag `latest`. Actions are pinned by commit SHA and workflows default to `permissions: contents: read`; keep it that way.
 
 `Examples/` holds demonstration Node.js apps with realm files; CI only installs them from their lockfiles.

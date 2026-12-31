@@ -48,6 +48,9 @@ Disconnect-Messages to RadSec devices.
   30 days. A weekly job builds against Keycloak nightly to find breaking changes early.
 - Releases are tagged `v<plugin version>-<keycloak version>`, for example `v2.0.0-26.8.4`.
   Run the plugin only on the Keycloak version in its tag.
+- A version with a suffix, for example `v2.0.0-rc1-26.8.4`, is a release candidate: for
+  testing, not for production. It is marked as a pre-release and the image tag `latest`
+  does not point to it.
 - Security fixes go into the latest release only.
 
 ## Install
