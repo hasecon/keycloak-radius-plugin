@@ -1,6 +1,8 @@
 package com.github.vzakharchenko.radius.radius.handlers;
 
 import com.github.vzakharchenko.radius.providers.IRadiusAccountHandlerProvider;
+import com.github.vzakharchenko.radius.providers.IRadiusProxyProvider;
+import com.github.vzakharchenko.radius.radius.server.UnansweredRequest;
 import com.github.vzakharchenko.radius.test.AbstractRadiusTest;
 import io.netty.channel.ChannelHandlerContext;
 import org.mockito.Mock;
@@ -9,6 +11,7 @@ import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 import org.tinyradius.packet.AccountingRequest;
 import org.tinyradius.server.RequestCtx;
+import org.tinyradius.server.ResponseCtx;
 import org.tinyradius.util.RadiusEndpoint;
 
 import java.net.InetSocketAddress;
@@ -34,7 +37,7 @@ public class AccountingHandlerTest extends AbstractRadiusTest {
                 0, new byte[16], "test", 1);
         accountingRequest.addAttribute("realm-radius", realmModel.getName());
         accountingHandler.postInit(keycloakSessionFactory);
-        radiusEndpoint = new RadiusEndpoint(InetSocketAddress.createUnresolved("0", 0),
+        radiusEndpoint = new RadiusEndpoint(new InetSocketAddress("127.0.0.1", 0),
                 "testSecret");
         requestCtx = new RequestCtx(accountingRequest, radiusEndpoint);
         reset(channelHandlerContext);
@@ -75,13 +78,51 @@ public class AccountingHandlerTest extends AbstractRadiusTest {
         verify(channelHandlerContext).writeAndFlush(any());
     }
 
+    /**
+     * No Accounting-Response goes out, and the guard of the channel is told: it must handle
+     * the retransmission as a new request, not ignore it as a repeat of one in progress.
+     */
+    private void notAcknowledged() {
+        verify(channelHandlerContext, never()).writeAndFlush(any(ResponseCtx.class));
+        verify(channelHandlerContext).writeAndFlush(any(UnansweredRequest.class));
+    }
+
+    /** H8: what could not be stored is not acknowledged, so the device sends it again. */
     @Test()
-    public void testChannelRead0_exception2() {
+    public void failedRequestIsNotAcknowledged() {
         accountingHandler.getChannelHandler(session);
         when(session.getTransactionManager()).thenThrow(new RuntimeException("1"));
 
         accountingHandler.channelReadRadius(channelHandlerContext, requestCtx);
+        notAcknowledged();
+    }
+
+    /** A record the upstream server did not confirm is not acknowledged to the device. */
+    @Test
+    public void unconfirmedUpstreamIsNotAcknowledged() {
+        IRadiusProxyProvider proxy = getProvider(IRadiusProxyProvider.class);
+        when(proxy.prepare(any(), any())).thenReturn(localAnswer -> null);
+        accountingHandler.channelReadRadius(channelHandlerContext, requestCtx);
+        notAcknowledged();
+    }
+
+    @Test
+    public void upstreamIsAskedAfterTheTransaction() {
+        IRadiusProxyProvider proxy = getProvider(IRadiusProxyProvider.class);
+        when(proxy.prepare(any(), any())).thenReturn(localAnswer -> {
+            verify(session).close();
+            return localAnswer;
+        });
+        accountingHandler.channelReadRadius(channelHandlerContext, requestCtx);
         verify(channelHandlerContext).writeAndFlush(any());
+    }
+
+    @Test
+    public void failedCommitIsNotAcknowledged() {
+        doThrow(new IllegalStateException("database is gone"))
+                .when(session).close();
+        accountingHandler.channelReadRadius(channelHandlerContext, requestCtx);
+        notAcknowledged();
     }
 
     @Test

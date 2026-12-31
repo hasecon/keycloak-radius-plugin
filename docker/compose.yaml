@@ -1,0 +1,26 @@
+# DEMONSTRATION ONLY. Keycloak in development mode: an embedded database, plain HTTP and an
+# example realm with known passwords. Do not expose this to a network you do not control.
+# For production see docker/README.md and docs/security/hardening.md.
+#
+#   cp ../keycloak/build/ext/config/radius.config.example radius.config   # then edit it
+#   printf 'KC_BOOTSTRAP_ADMIN_USERNAME=admin\nKC_BOOTSTRAP_ADMIN_PASSWORD=%s\n' \
+#       "$(openssl rand -base64 18)" > .env
+#   docker compose up --build
+
+services:
+  keycloak:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:?set it in docker/.env}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?set it in docker/.env}
+    ports:
+      # only on this machine: the realm has known passwords
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:1812:1812/udp"
+      - "127.0.0.1:1813:1813/udp"
+    volumes:
+      - ./radius.config:/opt/keycloak/radius-config/radius.config:ro
+      - ./config/realm-example.json:/opt/keycloak/data/import/realm-example.json:ro

@@ -2,115 +2,92 @@ package com.github.vzakharchenko.radius.dm.api;
 
 import com.github.vzakharchenko.radius.client.RadiusLoginProtocolFactory;
 import com.github.vzakharchenko.radius.configuration.RadiusConfigHelper;
-import com.github.vzakharchenko.radius.dm.jpa.DisconnectMessageManager;
 import com.github.vzakharchenko.radius.dm.jpa.DmTableManager;
 import com.github.vzakharchenko.radius.dm.models.DisconnectMessageModel;
 import com.github.vzakharchenko.radius.dm.models.RadiusInfoModel;
 import com.github.vzakharchenko.radius.dm.models.RadiusServiceModel;
+import com.github.vzakharchenko.radius.event.log.LogText;
 import com.github.vzakharchenko.radius.models.RadiusServerSettings;
 import jakarta.ws.rs.ForbiddenException;
-import org.keycloak.Config;
-import org.keycloak.models.*;
-import org.keycloak.models.utils.KeycloakModelUtils;
+import jakarta.ws.rs.NotAuthorizedException;
+import org.jboss.logging.Logger;
+import org.keycloak.models.ClientModel;
+import org.keycloak.models.GroupModel;
+import org.keycloak.models.KeycloakSession;
+import org.keycloak.models.RealmModel;
+import org.keycloak.models.RoleModel;
+import org.keycloak.models.UserModel;
+import org.keycloak.models.UserSessionModel;
 import org.keycloak.representations.AccessToken;
-import org.keycloak.services.resource.RealmResourceProviderFactory;
 
-import jakarta.ws.rs.QueryParam;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Collectors;
 
-public class RadiusServiceImpl implements RealmResourceProviderFactory,
-        RadiusService {
+import static com.github.vzakharchenko.radius.dm.api.RadiusServiceFactory.MANAGE_SESSIONS_ROLE;
+import static com.github.vzakharchenko.radius.dm.api.RadiusServiceFactory.VIEW_SESSIONS_ROLE;
 
-    public static final String RADIUS_SERVICE = "radius";
-    public static final String RADIUS_SESSION_ROLE = "Radius Session Role";
+/**
+ * The session REST API of one request. An instance belongs to exactly one
+ * {@link KeycloakSession}; the factory creates a new one for every request.
+ */
+public class RadiusServiceImpl implements RadiusService {
 
-    private KeycloakSession session;
+    public static final int DEFAULT_PAGE_SIZE = 100;
+    public static final int MAX_PAGE_SIZE = 1000;
 
-    private DmTableManager tableManager;
+    private static final Logger LOGGER = Logger.getLogger(RadiusServiceImpl.class);
 
-    private KeycloakStaticHelper keycloakStaticHelper;
+    private final KeycloakSession session;
+    private final DmTableManager tableManager;
+    private final KeycloakStaticHelper keycloakStaticHelper;
+
+    public RadiusServiceImpl(KeycloakSession session,
+                             DmTableManager tableManager,
+                             KeycloakStaticHelper keycloakStaticHelper) {
+        this.session = session;
+        this.tableManager = tableManager;
+        this.keycloakStaticHelper = keycloakStaticHelper;
+    }
 
     @Override
-    public RadiusService create(KeycloakSession keycloakSession) {
-        this.session = keycloakSession;
-        this.tableManager = new DisconnectMessageManager(keycloakSession);
-        this.keycloakStaticHelper = new KeycloakStaticHelperImpl();
+    public Object getResource() {
         return this;
-    }
-
-    @Override
-    public void init(Config.Scope scope) {
-
-    }
-
-    @Override
-    public void postInit(KeycloakSessionFactory factory) {
-        factory.register(event -> {
-            if (event instanceof ClientModel.ClientCreationEvent postCreateEvent) {
-                KeycloakModelUtils.runJobInTransaction(factory,
-                        keycloakSession ->
-                                create(keycloakSession)
-                                        .init(postCreateEvent.getCreatedClient()));
-
-            }
-            if (event instanceof ClientModel.ClientUpdatedEvent postCreateEvent) {
-                KeycloakModelUtils.runJobInTransaction(factory,
-                        keycloakSession ->
-                                create(keycloakSession).init(postCreateEvent.getUpdatedClient()));
-            }
-        });
     }
 
     @Override
     public void close() {
-
+        // nothing to release
     }
 
-    @Override
-    public String getId() {
-        return RADIUS_SERVICE;
+    private boolean hasRole(AccessToken token, ClientModel client, String role) {
+        AccessToken.Access access = token.getResourceAccess(client.getClientId());
+        return access != null && access.isUserInRole(role);
     }
 
-    @Override
-    public RadiusService getResource() {
-        return this;
-    }
-
-    @Override
-    public void init(ClientModel clientModel) {
-        if (RadiusLoginProtocolFactory.RADIUS_PROTOCOL
-                .equalsIgnoreCase(clientModel.getProtocol())) {
-            RoleModel role = session.roles().getRealmRole(
-                    clientModel.getRealm(),
-                    RADIUS_SESSION_ROLE);
-            if (role == null) {
-                session.roles().addRealmRole(clientModel.getRealm(), RADIUS_SESSION_ROLE);
-            }
-        }
-    }
-
-    protected void checkToken() {
+    /**
+     * The caller needs one of the given client roles on an enabled RADIUS client of this realm.
+     * Realm roles do not count: the API is delegated per RADIUS client.
+     */
+    protected void checkToken(String... roles) {
         AccessToken accessToken = keycloakStaticHelper.getAccessToken(session);
         if (accessToken == null) {
-            throw new ForbiddenException("UnAuthorized");
+            throw new NotAuthorizedException("Bearer");
         }
-        if (!accessToken.getRealmAccess().isUserInRole(RADIUS_SESSION_ROLE)) {
-            throw new ForbiddenException("UnAuthorized");
-        }
-        if (session.getContext().getRealm().getClientsStream().noneMatch(
-                clientModel -> RadiusLoginProtocolFactory.RADIUS_PROTOCOL
-                        .equalsIgnoreCase(clientModel.getProtocol())
-                        && clientModel.isEnabled())) {
+        boolean allowed = session.getContext().getRealm().getClientsStream()
+                .filter(client -> RadiusLoginProtocolFactory.RADIUS_PROTOCOL
+                        .equalsIgnoreCase(client.getProtocol()) && client.isEnabled())
+                .anyMatch(client -> List.of(roles).stream()
+                        .anyMatch(role -> hasRole(accessToken, client, role)));
+        if (!allowed) {
+            LOGGER.warnf("RADIUS session API refused for %s in realm %s: the token has none "
+                            + "of the client roles %s", LogText.safe(accessToken.getSubject()),
+                    session.getContext().getRealm().getName(), List.of(roles));
             throw new ForbiddenException("UnAuthorized");
         }
     }
-
 
     private void transform(RadiusServiceModel rsm,
                            DisconnectMessageModel dmm) {
-
         rsm.setAddress(dmm.getAddress());
         rsm.setCallingStationId(dmm.getCallingStationId());
         rsm.setCalledStationId(dmm.getCalledStationId());
@@ -122,83 +99,68 @@ public class RadiusServiceImpl implements RealmResourceProviderFactory,
     }
 
     private RadiusServiceModel transform(DisconnectMessageModel dmm) {
-        String userId = dmm.getUserId();
-        String realmId = dmm.getRealmId();
-        RealmModel realm = session.realms().getRealm(realmId);
-        UserModel userModel = session.users().getUserById(realm, userId);
+        RealmModel realm = session.getContext().getRealm();
         RadiusServiceModel rsm = new RadiusServiceModel();
         transform(rsm, dmm);
-        List<String> roles = new ArrayList<>(userModel
-                .getRoleMappingsStream().map(RoleModel::getName)
-                .collect(Collectors.toList()));
-        realm.getClientsStream().forEach(app -> roles
-                .addAll(userModel.getClientRoleMappingsStream(app)
-                        .map(RoleModel::getName)
-                        .collect(Collectors.toList())));
+        List<String> roles = new ArrayList<>();
+        List<String> groups = new ArrayList<>();
+        // the account may have been deleted while its RADIUS session is still on record
+        UserModel userModel = session.users().getUserById(realm, dmm.getUserId());
+        if (userModel != null) {
+            roles.addAll(userModel.getRoleMappingsStream().map(RoleModel::getName).toList());
+            groups.addAll(userModel.getGroupsStream().map(GroupModel::getName).toList());
+        }
         rsm.setRoles(roles);
-        rsm.setGroups(userModel.getGroupsStream().map(GroupModel::getName)
-                .collect(Collectors.toList()));
+        rsm.setGroups(groups);
         return rsm;
     }
 
-    @Override
-    public RadiusServiceModel getActiveUser(@QueryParam("ip") String ip,
-                                            @QueryParam("calledStationId") String calledStationId) {
-        // Only Users(or service accounts) with Role "Radius Session Role" has access
-        checkToken();
+    private RadiusServiceModel activeUser(String ip, String calledStationId) {
         DisconnectMessageModel dmm =
                 tableManager.getActiveSession(session.getContext()
                         .getRealm().getId(), ip, calledStationId);
-        if (dmm == null) {
-            return new RadiusServiceModel();
-        }
-        return transform(dmm);
+        return dmm == null ? new RadiusServiceModel() : transform(dmm);
     }
 
     @Override
-    public RadiusServiceModel logout(@QueryParam("ip") String ip,
-                                     @QueryParam("calledStationId") String calledStationId) {
-        // Only Users(or service accounts) with Role "Radius Session Role" has access
-        checkToken();
-        RadiusServiceModel rsm = getActiveUser(ip, calledStationId);
+    public RadiusServiceModel getActiveUser(String ip, String calledStationId) {
+        checkToken(VIEW_SESSIONS_ROLE, MANAGE_SESSIONS_ROLE);
+        return activeUser(ip, calledStationId);
+    }
+
+    @Override
+    public RadiusServiceModel logout(String ip, String calledStationId) {
+        checkToken(MANAGE_SESSIONS_ROLE);
+        RadiusServiceModel rsm = activeUser(ip, calledStationId);
         if (rsm.getFramedIp() != null) {
+            RealmModel realm = session.getContext().getRealm();
             UserSessionModel userSession = session.sessions()
-                    .getUserSession(session.getContext().getRealm(), rsm.getSessionId());
+                    .getUserSession(realm, rsm.getSessionId());
             if (userSession != null) {
-                session.sessions().removeUserSession(session.getContext().getRealm(), userSession);
+                session.sessions().removeUserSession(realm, userSession);
             }
         }
         return rsm;
     }
 
+    private static int pageSize(Integer max) {
+        return max == null || max < 1 ? DEFAULT_PAGE_SIZE : Math.min(max, MAX_PAGE_SIZE);
+    }
+
     @Override
-    public RadiusInfoModel getRadiusInfo(
-            @QueryParam("calledStationId") String calledStationId) {
-        // Only Users(or service accounts) with Role "Radius Session Role" has access
-        checkToken();
+    public RadiusInfoModel getRadiusInfo(String calledStationId, Integer first, Integer max) {
+        checkToken(VIEW_SESSIONS_ROLE, MANAGE_SESSIONS_ROLE);
         RadiusInfoModel radiusInfoModel = new RadiusInfoModel();
         RadiusServerSettings radiusSettings = RadiusConfigHelper.getConfig().getRadiusSettings();
         radiusInfoModel.setUdpRadius(radiusSettings.isUseUdpRadius());
         radiusInfoModel.setRadsec(radiusSettings.getRadSecSettings().isUseRadSec());
         radiusInfoModel.setCoaPort(radiusSettings.getCoASettings().getCoaPort());
         radiusInfoModel.setUseCoA(radiusSettings.getCoASettings().isUseCoAPackage());
-        radiusInfoModel.setSecret(radiusSettings.getSecret());
-        List<DisconnectMessageModel> sessions = tableManager
-                .getAllActiveSessions(session.getContext()
-                        .getRealm().getId(), calledStationId);
-        radiusInfoModel.setActiveSessions(sessions
-                .stream().map(this::transform)
-                .collect(Collectors.toList()));
+        // the shared secret is deliberately not part of this answer
+        List<DisconnectMessageModel> sessions = tableManager.getAllActiveSessions(
+                session.getContext().getRealm().getId(), calledStationId,
+                first == null || first < 0 ? 0 : first, pageSize(max));
+        radiusInfoModel.setActiveSessions(sessions.stream().map(this::transform).toList());
         return radiusInfoModel;
-    }
-
-    // use for testing only
-    public void setTableManager(DmTableManager tableManager) {
-        this.tableManager = tableManager;
-    }
-
-    // use for testing only
-    public void setKeycloakStaticHelper(KeycloakStaticHelper keycloakStaticHelper) {
-        this.keycloakStaticHelper = keycloakStaticHelper;
     }
 }

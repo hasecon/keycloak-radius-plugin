@@ -1,5 +1,6 @@
 package com.github.vzakharchenko.radius.password;
 
+import com.github.vzakharchenko.radius.RadiusHelper;
 import com.github.vzakharchenko.radius.models.RadiusSecretData;
 import org.keycloak.common.util.Time;
 import org.keycloak.credential.*;
@@ -119,7 +120,7 @@ public class RadiusCredentialProvider implements
                     RadiusSecretData secret = credential
                             .getSecret();
                     if (secret != null) {
-                        return Objects.equals(secret
+                        return RadiusHelper.constantTimeEquals(secret
                                 .getPassword(), credentialInput.getChallengeResponse());
                     }
                 }

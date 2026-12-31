@@ -9,23 +9,20 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/vzakharchenko/keycloak-radius-plugin.git"
+    "url": "git+https://github.com/hasecon/keycloak-radius-plugin.git"
   },
   "author": "vzakharchenko",
   "license": "ISC",
   "bugs": {
-    "url": "https://github.com/vzakharchenko/keycloak-radius-plugin/issues"
+    "url": "https://github.com/hasecon/keycloak-radius-plugin/issues"
   },
-  "homepage": "https://github.com/vzakharchenko/keycloak-radius-plugin#readme",
+  "homepage": "https://github.com/hasecon/keycloak-radius-plugin#readme",
   "dependencies": {
-    "body-parser": "*",
-    "express": "*",
-    "express-handlebars": "*",
-    "express-session": "*",
-    "keycloak-connect": "*",
-    "node-radius-client": "*",
-    "node-radius-utils": "*",
-    "path": "*",
-    "hbs": "*"
-  }
+    "body-parser": "2.4.0",
+    "express": "5.3.0",
+    "express-session": "1.19.0",
+    "handlebars": "4.7.10",
+    "keycloak-connect": "26.1.1"
+  },
+  "private": true
 }

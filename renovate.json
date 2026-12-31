@@ -1,5 +1,105 @@
 {
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": [
+    "One tool for every update: Maven, container images, GitHub Actions and the examples.",
+    "A Keycloak release arrives as one pull request; the integration tests decide."
+  ],
   "extends": [
-    "config:base"
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    "docker:pinDigests",
+    ":semanticCommitsDisabled"
+  ],
+  "timezone": "Europe/Amsterdam",
+  "schedule": ["before 7am on monday"],
+  "labels": ["dependencies"],
+  "prConcurrentLimit": 10,
+  "vulnerabilityAlerts": {
+    "labels": ["security"],
+    "schedule": ["at any time"]
+  },
+  "packageRules": [
+    {
+      "description": "Keycloak libraries and the Keycloak image move together, as soon as a release appears.",
+      "groupName": "keycloak",
+      "matchPackageNames": ["org.keycloak:**", "quay.io/keycloak/keycloak"],
+      "schedule": ["at any time"],
+      "labels": ["dependencies", "keycloak"]
+    },
+    {
+      "description": "A Keycloak patch release merges by itself once CI, with the integration tests, is green.",
+      "matchPackageNames": ["org.keycloak:**", "quay.io/keycloak/keycloak"],
+      "matchUpdateTypes": ["patch", "digest"],
+      "automerge": true
+    },
+    {
+      "description": "A Keycloak minor or major release needs a read of its upgrading guide first.",
+      "matchPackageNames": ["org.keycloak:**", "quay.io/keycloak/keycloak"],
+      "matchUpdateTypes": ["minor", "major"],
+      "automerge": false,
+      "addLabels": ["read-upgrading-guide"]
+    },
+    {
+      "description": "These libraries are provided by Keycloak at run time. Their versions come from Keycloak's own BOM and must not be raised here.",
+      "matchPackageNames": [
+        "io.netty:**",
+        "org.jboss.logging:**",
+        "org.jboss.resteasy:**",
+        "io.quarkus.resteasy.reactive:**",
+        "jakarta.**",
+        "commons-codec:commons-codec",
+        "commons-io:commons-io",
+        "org.apache.commons:commons-lang3"
+      ],
+      "matchManagers": ["maven"],
+      "enabled": false
+    },
+    {
+      "description": "The RADIUS library is a fork that no longer changes; its replacement is a migration, not an update.",
+      "matchPackageNames": ["com.github.vzakharchenko:tinyradius-netty"],
+      "enabled": false
+    },
+    {
+      "description": "TestNG 8 is still a beta.",
+      "matchPackageNames": ["org.testng:testng"],
+      "allowedVersions": "<8.0.0"
+    },
+    {
+      "description": "Jersey must stay on the line that matches Keycloak's Jakarta REST version.",
+      "matchPackageNames": ["org.glassfish.jersey.core:jersey-common"],
+      "allowedVersions": "<3.2.0"
+    },
+    {
+      "description": "Build plugins and test libraries, once a week in one pull request.",
+      "groupName": "build and test tooling",
+      "matchManagers": ["maven", "maven-wrapper"],
+      "matchDepTypes": ["build", "test", "plugin"],
+      "matchUpdateTypes": ["minor", "patch"]
+    },
+    {
+      "description": "GitHub Actions stay pinned by commit; updates come in one pull request.",
+      "groupName": "github actions",
+      "matchManagers": ["github-actions"]
+    },
+    {
+      "description": "The example applications are demonstrations; their updates come once a month.",
+      "groupName": "examples",
+      "matchFileNames": ["Examples/**"],
+      "schedule": ["before 7am on the first day of the month"]
+    }
+  ],
+  "customManagers": [
+    {
+      "description": "The FreeRADIUS image of the integration tests and of the image smoke test.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^keycloak-plugins/integration-tests/pom\\.xml$/",
+        "/^scripts/image-smoke-test\\.sh$/"
+      ],
+      "matchStrings": [
+        "(?<depName>freeradius/freeradius-server):(?<currentValue>[0-9.]+)@(?<currentDigest>sha256:[0-9a-f]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    }
   ]
 }

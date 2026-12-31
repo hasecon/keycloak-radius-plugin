@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>io.github.hasecon</groupId>
+  <artifactId>keycloak-radius-parent</artifactId>
+  <version>2.0.0-SNAPSHOT</version>
+  <packaging>pom</packaging>
+
+  <name>Keycloak Radius Server (parent)</name>
+  <description>Embedded RADIUS server for Keycloak</description>
+  <url>https://github.com/hasecon/keycloak-radius-plugin</url>
+
+  <licenses>
+    <license>
+      <name>The Apache Software License, Version 2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
+
+  <modules>
+    <module>keycloak-plugins</module>
+  </modules>
+
+  <scm>
+    <connection>scm:git:https://github.com/hasecon/keycloak-radius-plugin.git</connection>
+    <tag>HEAD</tag>
+    <url>https://github.com/hasecon/keycloak-radius-plugin</url>
+  </scm>
+
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+
+    <!--
+      The one place the Keycloak version is set. The plugin build, the distribution
+      build in keycloak/ and the shell scripts all read it from here.
+      docker/Dockerfile pins the same version by digest; scripts/check-versions.sh
+      fails the build when the two differ.
+    -->
+    <keycloak.version>26.8.4</keycloak.version>
+
+    <!-- integration tests need Docker, so they only run with -Pit -->
+    <skipITs>true</skipITs>
+  </properties>
+
+  <profiles>
+    <profile>
+      <!-- Runs keycloak-plugins/integration-tests against the real Keycloak image. Needs Docker. -->
+      <id>it</id>
+      <properties>
+        <skipITs>false</skipITs>
+      </properties>
+    </profile>
+    <profile>
+      <!--
+        Builds against tomorrow's Keycloak. Used by .github/workflows/keycloak-nightly.yml;
+        pass -Dit.keycloak.image=quay.io/keycloak/keycloak:nightly with -Pit.
+      -->
+      <id>keycloak-nightly</id>
+      <properties>
+        <keycloak.version>999.0.0-SNAPSHOT</keycloak.version>
+      </properties>
+      <repositories>
+        <repository>
+          <releases>
+            <enabled>false</enabled>
+          </releases>
+          <snapshots>
+            <enabled>true</enabled>
+          </snapshots>
+          <id>central-snapshots</id>
+          <url>https://central.sonatype.com/repository/maven-snapshots/</url>
+        </repository>
+      </repositories>
+    </profile>
+    <profile>
+      <!-- Assembles a Keycloak distribution with the plugins installed. Needs keycloak/init.sh first. -->
+      <id>distribution</id>
+      <modules>
+        <module>keycloak</module>
+      </modules>
+    </profile>
+  </profiles>
+</project>

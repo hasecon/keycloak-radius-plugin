@@ -1,6 +1,6 @@
 {
   "realm": "webauthn",
-  "auth-server-url": "http://localhost:8090/auth/",
+  "auth-server-url": "http://localhost:8090/",
   "ssl-required": "external",
   "resource": "webauthn-client",
   "credentials": {

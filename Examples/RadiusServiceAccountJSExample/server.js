@@ -1,10 +1,10 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
-const handlebars = require('express-handlebars');
-const Client = require('node-radius-client');
+const handlebars = require('handlebars');
+const viewEngine = require('../lib/view-engine');
+const {accessRequest} = require('../lib/radius-client');
 const session = require('express-session');
 const path = require('path');
-const {dictionaries} = require('node-radius-utils');
 const bodyParser = require('body-parser');
 const Keycloak = require('keycloak-connect');
 const fs = require("fs");
@@ -26,11 +26,8 @@ app.use(keycloak.middleware());
 
 app.use(bodyParser.urlencoded({extended: true}));
 
-app.engine('handlebars', handlebars.engine());
-app.set('view engine', 'handlebars');
-app.set('main', './views');
-
-app.set('view engine', '.hbs');
+app.engine('hbs', viewEngine(handlebars));
+app.set('view engine', 'hbs');
 
 app.set('views', path.join(__dirname, 'views'));
 
@@ -40,15 +37,6 @@ function renderUI(request, response, status) {
     })
 }
 
-const radiusClient = new Client({
-    host: 'localhost',
-    retries:1,
-    dictionaries: [
-        dictionaries.rfc2865.file,
-        dictionaries.mikrotik.file
-    ],
-});
-
 function readKeycloakJSON(){
     return JSON.parse(fs.readFileSync('keycloak.json','UTF-8'));
 }
@@ -56,23 +44,18 @@ function readKeycloakJSON(){
 
 app.post('/serviceAccount', keycloak.protect(), async (request, response) => {
     const keycloakJson = readKeycloakJSON();
-    radiusClient.accessRequest({
+    accessRequest({
         secret: request.body.secret,
-        attributes: [
-            [dictionaries.rfc2865.attributes.USER_NAME, `${keycloakJson.resource}@${keycloakJson.realm}`],
-            [dictionaries.rfc2865.attributes.USER_PASSWORD, keycloakJson.credentials.secret]
-            // [],
-        ],
+        userName: `${keycloakJson.resource}@${keycloakJson.realm}`,
+        password: keycloakJson.credentials.secret,
+        retries: 1,
     }).then((result) => {
         console.log('result', result.code);
-        renderUI(request, response, 'SUCCESS');
-
+        renderUI(request, response, result.code === 'Access-Accept' ? 'SUCCESS' : 'REJECT');
     }).catch((error) => {
-        console.log('error', error);
-        renderUI(request, response,
-            error.response && error.response.code === 'Access-Reject' ? 'REJECT' : error);
+        console.log('error', error.message);
+        renderUI(request, response, error.message);
     });
-
 });
 
 

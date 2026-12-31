@@ -26,9 +26,12 @@ public abstract class AbstractRadiusServerProviderFactory
     }
 
 
+    /** Called once, when Keycloak stops: the listener and its threads are released. */
     @Override
     public void close() {
-
+        if (radiusServerProvider != null) {
+            radiusServerProvider.stop();
+        }
     }
 
     public abstract void postInit(KeycloakSession session,

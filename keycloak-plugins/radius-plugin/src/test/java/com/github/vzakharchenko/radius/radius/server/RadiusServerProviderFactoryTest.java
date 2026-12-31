@@ -1,5 +1,6 @@
 package com.github.vzakharchenko.radius.radius.server;
 
+import static org.mockito.Mockito.never;
 import com.github.vzakharchenko.radius.providers.IRadiusServerProvider;
 import com.github.vzakharchenko.radius.test.AbstractRadiusTest;
 import org.keycloak.models.KeycloakSession;
@@ -85,5 +86,19 @@ public class RadiusServerProviderFactoryTest extends AbstractRadiusTest {
     @Override
     protected List<? extends Object> resetMock() {
         return Arrays.asList(mikrotikRadiusServer);
+    }
+
+    /** The listener and its threads are released when Keycloak stops. */
+    @Test
+    public void closingTheFactoryStopsTheServer() {
+        radiusServerProviderFactory.close();
+        verify(mikrotikRadiusServer).stop();
+    }
+
+    @Test
+    public void closingAFactoryWithoutAServerDoesNothing() {
+        RadiusServerProviderFactory unused = new RadiusServerProviderFactory();
+        unused.close();
+        verify(mikrotikRadiusServer, never()).stop();
     }
 }

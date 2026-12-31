@@ -1,6 +1,7 @@
 package com.github.vzakharchenko.radius.radius.handlers.protocols;
 
 import com.github.vzakharchenko.radius.RadiusHelper;
+import com.github.vzakharchenko.radius.client.RadiusLoginProtocolFactory;
 import com.github.vzakharchenko.radius.configuration.RadiusConfigHelper;
 import com.github.vzakharchenko.radius.event.log.EventLoggerUtils;
 import com.github.vzakharchenko.radius.providers.IRadiusAttributeProvider;
@@ -11,8 +12,10 @@ import com.github.vzakharchenko.radius.radius.handlers.otp.OTPPasswordFactory;
 import com.github.vzakharchenko.radius.radius.handlers.otp.OtpPasswordInfo;
 import com.github.vzakharchenko.radius.radius.handlers.session.KeycloakSessionUtils;
 import com.github.vzakharchenko.radius.radius.handlers.session.PasswordData;
+import com.github.vzakharchenko.radius.radius.holder.IRadiusUserInfo;
 import com.github.vzakharchenko.radius.radius.holder.IRadiusUserInfoGetter;
 import org.apache.commons.lang3.StringUtils;
+import org.jboss.logging.Logger;
 import org.keycloak.events.EventBuilder;
 import org.keycloak.events.EventType;
 import org.keycloak.models.KeycloakSession;
@@ -27,6 +30,7 @@ import java.util.Set;
 import static org.tinyradius.packet.PacketType.ACCESS_REJECT;
 
 public abstract class AbstractAuthProtocol implements AuthProtocol {
+    private static final Logger LOGGER = Logger.getLogger(AbstractAuthProtocol.class);
     protected final AccessRequest accessRequest;
     protected final KeycloakSession session;
     protected IOtpPasswordFactory otpPasswordGetter;
@@ -155,8 +159,33 @@ public abstract class AbstractAuthProtocol implements AuthProtocol {
         return false;
     }
 
+    /**
+     * A login with nothing but an OTP code is a single six-digit factor. It is only offered
+     * when the configuration asks for it, the RADIUS client in Keycloak has OTP switched on, and
+     * the realm locks accounts after failed attempts; without the last one the code could
+     * simply be guessed.
+     */
     protected boolean supportOtpWithoutPassword() {
-        return RadiusConfigHelper.getConfig().getRadiusSettings().isOtpWithoutPassword(getType());
+        if (!RadiusConfigHelper.getConfig().getRadiusSettings().isOtpWithoutPassword(getType())) {
+            return false;
+        }
+        IRadiusUserInfo info = KeycloakSessionUtils.getRadiusSessionInfo(session);
+        if (info == null) {
+            return false;
+        }
+        String clientOtp = info.getClientModel().getAttribute(RadiusLoginProtocolFactory.OTP);
+        boolean clientAllows = clientOtp == null || Boolean.parseBoolean(clientOtp);
+        boolean lockout = info.getRealmModel().isBruteForceProtected();
+        if (clientAllows && !lockout) {
+            LOGGER.warnf("otpWithoutPassword is ignored for realm %s: switch on brute force "
+                    + "detection for the realm first", info.getRealmModel().getName());
+        }
+        return clientAllows && lockout;
+    }
+
+    @Override
+    public boolean consumeOtp() {
+        return otpPasswordGetter.consumeUsedOtp(session);
     }
 
     protected boolean verifyPasswordWithOtp(OtpPasswordInfo otPs) {

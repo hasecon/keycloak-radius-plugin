@@ -1,5 +1,8 @@
 package com.github.vzakharchenko.radius;
 
+import com.github.vzakharchenko.radius.test.ModelBuilder;
+import com.github.vzakharchenko.radius.models.RadiusServerSettings;
+import org.keycloak.models.PasswordPolicy;
 import com.github.vzakharchenko.radius.client.RadiusLoginProtocolFactory;
 import com.github.vzakharchenko.radius.password.RadiusCredentialModel;
 import com.github.vzakharchenko.radius.password.UpdateRadiusPassword;
@@ -137,6 +140,40 @@ public class RadiusHelperTest extends AbstractRadiusTest {
     }
 
     @Test
+    public void expiredRadiusPasswordIsNotUsed() {
+        PasswordPolicy policy = mock(PasswordPolicy.class);
+        when(policy.getDaysToExpirePassword()).thenReturn(30);
+        when(realmModel.getPasswordPolicy()).thenReturn(policy);
+        // the credential of the test user was created in 1970
+        assertNull(RadiusHelper.getCurrentPassword(realmModel, userModel));
+    }
+
+    @Test
+    public void radiusPasswordWithinTheLimitIsUsed() {
+        PasswordPolicy policy = mock(PasswordPolicy.class);
+        when(policy.getDaysToExpirePassword()).thenReturn(30);
+        when(realmModel.getPasswordPolicy()).thenReturn(policy);
+        when(subjectCredentialManager
+                .getStoredCredentialsByTypeStream(RadiusCredentialModel.TYPE))
+                .thenAnswer(i -> Stream.of(
+                        ModelBuilder.createCredentialModel(System.currentTimeMillis())));
+        assertEquals(RadiusHelper.getCurrentPassword(realmModel, userModel), "secret");
+    }
+
+    @Test
+    public void radiusPasswordThatCannotBeDecryptedIsNotUsed() {
+        String sealed = RadiusCredentialModel.createFromValues("pass-1", "1").getSecretData();
+        when(subjectCredentialManager
+                .getStoredCredentialsByTypeStream(RadiusCredentialModel.TYPE))
+                .thenAnswer(i -> Stream.of(ModelBuilder.createCredentialModel(1L, sealed)));
+        assertEquals(RadiusHelper.getCurrentPassword(userModel), "pass-1");
+        RadiusServerSettings noKey = ModelBuilder.createRadiusServerSettings();
+        noKey.setCredentialKey(null);
+        when(configuration.getRadiusSettings()).thenReturn(noKey);
+        assertNull(RadiusHelper.getCurrentPassword(userModel));
+    }
+
+    @Test
     public void testIsUseRadius() {
         assertTrue(RadiusHelper.isUseRadius());
     }
@@ -179,14 +216,14 @@ public class RadiusHelperTest extends AbstractRadiusTest {
 
     @Test(expectedExceptions = IllegalStateException.class,
             expectedExceptionsMessageRegExp =
-                    "Found more than one Radius Realm \\(RadiusRealmName, second_realm_name\\). " +
-                            "If you expect to use the Default Realm," +
-                            " than you should use only one realm with radius client")
+                    "Found more than one Radius Realm \\(RadiusRealmName, second_realm_name\\)\\..*")
     public void testRealmAttributesNullWith2DefaultRealm() {
         RealmModel secondRealm = mock(RealmModel.class);
         when(secondRealm.getId()).thenReturn(SECOND_REALM_ID);
         when(secondRealm.getName()).thenReturn(SECOND_REALM_NAME);
+        when(secondRealm.isEnabled()).thenReturn(true);
         ClientModel secondClientModel = mock(ClientModel.class);
+        when(secondClientModel.isEnabled()).thenReturn(true);
         when(secondClientModel.getProtocol()).thenReturn(RadiusLoginProtocolFactory.RADIUS_PROTOCOL);
         when(secondRealm.getClientsStream()).thenAnswer(i -> Stream.of(secondClientModel));
         when(realmProvider.getRealmsStream()).thenAnswer(i -> Stream.of(realmModel, secondRealm));
@@ -232,7 +269,7 @@ public class RadiusHelperTest extends AbstractRadiusTest {
 
     @Test
     public void testGetServiceMapEmpty() {
-        RadiusHelper.getServiceMap0().clear();
+        RadiusHelper.setServiceMap(Map.of());
         when(session
                 .getAllProviders(IRadiusServiceProvider.class)).thenReturn(new HashSet<>(
                 Arrays.asList(radiusServiceProvider1, radiusServiceProvider2)));
@@ -283,5 +320,44 @@ public class RadiusHelperTest extends AbstractRadiusTest {
     @Override
     protected List<? extends Object> resetMock() {
         return null;
+    }
+
+    /**
+     * Version 1.x stored RADIUS passwords without a date. Under an expire-password policy
+     * such a password is not refused on the day of the upgrade: its age counts from its first
+     * use.
+     */
+    @Test
+    public void undatedPasswordOf1xIsDatedAtItsFirstUse() {
+        PasswordPolicy policy = mock(PasswordPolicy.class);
+        when(policy.getDaysToExpirePassword()).thenReturn(30);
+        when(realmModel.getPasswordPolicy()).thenReturn(policy);
+        CredentialModel undated = ModelBuilder.createCredentialModel(null);
+        when(subjectCredentialManager
+                .getStoredCredentialsByTypeStream(RadiusCredentialModel.TYPE))
+                .thenAnswer(i -> Stream.of(undated));
+        long before = System.currentTimeMillis();
+
+        assertEquals(RadiusHelper.getCurrentPassword(realmModel, userModel), "secret");
+        verify(subjectCredentialManager).updateStoredCredential(undated);
+        assertTrue(undated.getCreatedDate() >= before);
+
+        // from here on it ages like any other password
+        assertEquals(RadiusHelper.getCurrentPassword(realmModel, userModel), "secret");
+        verify(subjectCredentialManager).updateStoredCredential(undated);
+    }
+
+    @Test
+    public void undatedPasswordIsLeftAloneWithoutAnExpiryPolicy() {
+        PasswordPolicy policy = mock(PasswordPolicy.class);
+        when(policy.getDaysToExpirePassword()).thenReturn(-1);
+        when(realmModel.getPasswordPolicy()).thenReturn(policy);
+        CredentialModel undated = ModelBuilder.createCredentialModel(null);
+        when(subjectCredentialManager
+                .getStoredCredentialsByTypeStream(RadiusCredentialModel.TYPE))
+                .thenAnswer(i -> Stream.of(undated));
+        assertEquals(RadiusHelper.getCurrentPassword(realmModel, userModel), "secret");
+        verify(subjectCredentialManager, never()).updateStoredCredential(any());
+        assertNull(undated.getCreatedDate());
     }
 }

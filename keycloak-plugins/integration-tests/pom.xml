@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>io.github.hasecon</groupId>
+    <artifactId>keycloak-plugins</artifactId>
+    <version>2.0.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>integration-tests</artifactId>
+
+  <name>Integration tests</name>
+  <description>Starts the real Keycloak image with the plugin JARs and talks RADIUS to it. Run with -Pit; needs Docker.</description>
+
+  <properties>
+    <analyzersLocation>${project.parent.basedir}/../analyzers</analyzersLocation>
+    <!-- Override to test another Keycloak build, for example quay.io/keycloak/keycloak:nightly -->
+    <it.keycloak.image>quay.io/keycloak/keycloak:${keycloak.version}</it.keycloak.image>
+    <it.freeradius.image>freeradius/freeradius-server:3.2.11@sha256:41846934e7c38c17ac43be6a9e66413849a63d76d6457c1683822063f8392219</it.freeradius.image>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>${project.groupId}</groupId>
+      <artifactId>chillispot-radius-plugin</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>${project.groupId}</groupId>
+      <artifactId>cisco-radius-plugin</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>${project.groupId}</groupId>
+      <artifactId>mikrotik-radius-plugin</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>${project.groupId}</groupId>
+      <artifactId>proxy-radius-plugin</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>${project.groupId}</groupId>
+      <artifactId>rad-sec-plugin</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>${project.groupId}</groupId>
+      <artifactId>radius-disconnect-plugin</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>${project.groupId}</groupId>
+      <artifactId>radius-plugin</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-simple</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.testng</groupId>
+      <artifactId>testng</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>dependencies--analyze-only</id>
+            <configuration>
+              <ignoredUnusedDeclaredDependencies combine.children="append">
+                <!-- the plugin JARs are listed to fix the build order and to copy them into the container -->
+                <ignoredUnusedDeclaredDependency>${project.groupId}:*:jar:*</ignoredUnusedDeclaredDependency>
+                <!-- the logging backend of Testcontainers, found at run time -->
+                <ignoredUnusedDeclaredDependency>org.slf4j:slf4j-simple:jar:*</ignoredUnusedDeclaredDependency>
+              </ignoredUnusedDeclaredDependencies>
+              <ignoredUsedUndeclaredDependencies>
+                <!-- part of the Testcontainers API (createContainerCmdModifier); its version must follow Testcontainers -->
+                <ignoredUsedUndeclaredDependency>com.github.docker-java:docker-java-api:jar:*</ignoredUsedUndeclaredDependency>
+              </ignoredUsedUndeclaredDependencies>
+            </configuration>
+          </execution>
+          <execution>
+            <id>copy-provider-jars</id>
+            <goals>
+              <goal>copy-dependencies</goal>
+            </goals>
+            <phase>pre-integration-test</phase>
+            <configuration>
+              <includeGroupIds>${project.groupId}</includeGroupIds>
+              <excludeTransitive>true</excludeTransitive>
+              <outputDirectory>${project.build.directory}/providers</outputDirectory>
+              <skip>${skipITs}</skip>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-failsafe-plugin</artifactId>
+        <configuration>
+          <skipITs>${skipITs}</skipITs>
+          <redirectTestOutputToFile>true</redirectTestOutputToFile>
+          <systemPropertyVariables>
+            <it.keycloak.image>${it.keycloak.image}</it.keycloak.image>
+            <it.freeradius.image>${it.freeradius.image}</it.freeradius.image>
+            <it.providers.dir>${project.build.directory}/providers</it.providers.dir>
+            <it.logs.dir>${project.build.directory}</it.logs.dir>
+          </systemPropertyVariables>
+        </configuration>
+        <executions>
+          <execution>
+            <goals>
+              <goal>integration-test</goal>
+              <goal>verify</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

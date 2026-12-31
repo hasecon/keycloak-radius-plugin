@@ -1,5 +1,6 @@
 package com.github.vzakharchenko.radius.password;
 
+import java.util.stream.Stream;
 import com.github.vzakharchenko.radius.test.AbstractRadiusTest;
 import com.github.vzakharchenko.radius.test.ModelBuilder;
 import jakarta.ws.rs.core.MultivaluedHashMap;
@@ -14,6 +15,11 @@ import org.keycloak.http.HttpRequest;
 import org.keycloak.models.ModelException;
 import org.keycloak.models.PasswordPolicy;
 import org.keycloak.sessions.AuthenticationSessionModel;
+import org.keycloak.policy.PasswordPolicyManagerProvider;
+import org.keycloak.policy.PolicyError;
+import org.keycloak.events.Details;
+import org.keycloak.events.EventType;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
@@ -25,6 +31,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertNotNull;
 import static org.testng.Assert.assertTrue;
 
 public class UpdateRadiusPasswordTest extends AbstractRadiusTest {
@@ -121,6 +129,16 @@ public class UpdateRadiusPasswordTest extends AbstractRadiusTest {
                 .updateStoredCredential(any(CredentialModel.class));
     }
 
+    /** Keycloak deprecated UPDATE_PASSWORD; a changed credential is UPDATE_CREDENTIAL. */
+    @Test
+    public void changedPasswordIsReportedAsCredentialUpdate() {
+        updateRadiusPassword.processAction(context);
+
+        assertEquals(eventBuilder.getEvent().getType(), EventType.UPDATE_CREDENTIAL);
+        assertEquals(eventBuilder.getEvent().getDetails().get(Details.CREDENTIAL_TYPE),
+                RadiusCredentialModel.TYPE);
+    }
+
 
     @Test
     public void testProcessActionCreate() {
@@ -132,6 +150,32 @@ public class UpdateRadiusPasswordTest extends AbstractRadiusTest {
         verify(context).success();
         verify(subjectCredentialManager)
                 .createStoredCredential(any(CredentialModel.class));
+    }
+
+    /** H15: the RADIUS password follows the password policy of the realm. */
+    @Test
+    public void passwordAgainstThePolicyIsNotStored() {
+        PasswordPolicyManagerProvider policyManager =
+                session.getProvider(PasswordPolicyManagerProvider.class);
+        when(policyManager.validate(realmModel, userModel, "1111"))
+                .thenReturn(new PolicyError("invalidPasswordMinLengthMessage", 12));
+        updateRadiusPassword.processAction(context);
+        verify(context, never()).success();
+        verify(context).challenge(any());
+        verify(loginFormsProvider).setError("invalidPasswordMinLengthMessage", 12);
+        verify(subjectCredentialManager, never())
+                .updateStoredCredential(any(CredentialModel.class));
+        verify(subjectCredentialManager, never())
+                .createStoredCredential(any(CredentialModel.class));
+    }
+
+    @Test
+    public void storedPasswordIsEncryptedAndDated() {
+        updateRadiusPassword.processAction(context);
+        ArgumentCaptor<CredentialModel> stored = ArgumentCaptor.forClass(CredentialModel.class);
+        verify(subjectCredentialManager).updateStoredCredential(stored.capture());
+        assertFalse(stored.getValue().getSecretData().contains("1111"));
+        assertNotNull(stored.getValue().getCreatedDate());
     }
 
     @Test
@@ -195,22 +239,66 @@ public class UpdateRadiusPasswordTest extends AbstractRadiusTest {
         verify(userModel).addRequiredAction(anyString());
     }
 
+    private void stored(CredentialModel credential) {
+        when(subjectCredentialManager
+                .getStoredCredentialsByTypeStream(RadiusCredentialModel.TYPE))
+                .thenAnswer(i -> Stream.of(credential));
+    }
+
     @Test
     public void evaluateTriggersTestValid() {
-        when(iRadiusCredentialProvider.getPassword(realmModel, userModel))
-                .thenReturn(ModelBuilder.createCredentialModel(
-                        System.currentTimeMillis()));
+        stored(ModelBuilder.createCredentialModel(System.currentTimeMillis()));
         updateRadiusPassword.evaluateTriggers(context);
         verify(userModel, never()).addRequiredAction(anyString());
     }
 
     @Test
     public void evaluateTriggersTestCreateDateIsNull() {
-        when(iRadiusCredentialProvider.getPassword(realmModel, userModel))
-                .thenReturn(ModelBuilder.createCredentialModel(
-                        null));
+        stored(ModelBuilder.createCredentialModel(null));
         updateRadiusPassword.evaluateTriggers(context);
         verify(userModel).addRequiredAction(anyString());
+    }
+
+    @Test
+    public void evaluateTriggersWithoutAStoredPasswordAsksNothing() {
+        when(subjectCredentialManager
+                .getStoredCredentialsByTypeStream(RadiusCredentialModel.TYPE))
+                .thenAnswer(i -> Stream.empty());
+        updateRadiusPassword.evaluateTriggers(context);
+        verify(userModel, never()).addRequiredAction(anyString());
+    }
+
+    /**
+     * Only the date is needed. A password that cannot be decrypted (the key was changed or
+     * removed) must not break the web login of the user.
+     */
+    @Test
+    public void evaluateTriggersDoesNotDecryptThePassword() {
+        stored(ModelBuilder.createCredentialModel(1L,
+                "{\"password\":\"enc:v1:bm90IGEgcmVhbCBjaXBoZXJ0ZXh0\"}"));
+        updateRadiusPassword.evaluateTriggers(context);
+        verify(userModel).addRequiredAction(anyString());
+        verify(iRadiusCredentialProvider, never()).getPassword(any(), any());
+    }
+
+    /** Without the key no new password can be stored: the user is not asked for one. */
+    @Test
+    public void evaluateTriggersWithoutTheKeyAsksNothing() {
+        configuration.getRadiusSettings().setCredentialKey(null);
+        updateRadiusPassword.evaluateTriggers(context);
+        verify(userModel, never()).addRequiredAction(anyString());
+    }
+
+    /**
+     * An action that cannot be completed would keep the user out of every application of the
+     * realm. It is skipped, and stays on the user until the key is configured.
+     */
+    @Test
+    public void challengeWithoutTheKeyIsSkipped() {
+        configuration.getRadiusSettings().setCredentialKey(null);
+        updateRadiusPassword.requiredActionChallenge(context);
+        verify(context).ignore();
+        verify(context, never()).challenge(any());
     }
 
     @Test

@@ -1,0 +1,115 @@
+# Builds the plugins and runs every check: Checkstyle, PMD, SpotBugs, coverage, unit tests
+# and the integration tests against the real Keycloak image.
+name: CI
+
+on:
+  push:
+    branches:
+      - master
+      - 'feature/**'
+  pull_request:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and test (JDK ${{ matrix.java }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ['21', '25']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+      - name: The Keycloak version is the same everywhere
+        run: scripts/check-versions.sh
+      - name: Build, static analysis, unit and integration tests
+        run: ./mvnw --batch-mode --no-transfer-progress -Pit clean install
+      - name: Keep the test reports and container logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports-jdk${{ matrix.java }}
+          path: |
+            keycloak-plugins/*/target/surefire-reports/
+            keycloak-plugins/integration-tests/target/failsafe-reports/
+            keycloak-plugins/integration-tests/target/*.log
+          retention-days: 7
+
+  distribution:
+    name: Development distribution
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Assemble Keycloak with the plugins
+        run: ./mvnw --batch-mode --no-transfer-progress -DskipTests -Dfast-build -Pdistribution clean install
+
+  image:
+    name: Container image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          load: true
+          tags: keycloak-radius-plugin:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: The image refuses to start without radius.config and answers RADIUS with one
+        run: scripts/image-smoke-test.sh keycloak-radius-plugin:ci
+
+  examples:
+    name: Examples (Node ${{ matrix.node }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22', '24']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Install every example from its lockfile
+        run: |
+          for manifest in Examples/*/package.json; do
+            example=$(dirname "$manifest")
+            echo "::group::$example"
+            (cd "$example" && npm ci --ignore-scripts)
+            echo "::endgroup::"
+          done
+      - name: Test the RADIUS client of the examples
+        run: node --test "Examples/lib/*.test.js"

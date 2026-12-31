@@ -7,6 +7,11 @@ import org.tinyradius.packet.RadiusPacket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 
+/**
+ * The peer of a RADIUS request as Keycloak sees it. The remote address is the address the
+ * packet really came from; what the request claims about itself (NAS-IP-Address) is available
+ * separately and is never used to identify the peer.
+ */
 public class RadiusClientConnection implements ClientConnection {
 
     private final InetSocketAddress inetSocketAddress;
@@ -20,27 +25,30 @@ public class RadiusClientConnection implements ClientConnection {
 
     @Override
     public String getRemoteAddr() {
-        String attributeValue = RadiusLibraryUtils
-                .getAttributeValue(radiusPacket, "NAS-IP-Address");
-        if (!attributeValue.isEmpty()) {
-            return attributeValue;
-        }
         InetAddress address = inetSocketAddress.getAddress();
-        if (address != null) {
-            return address.getHostAddress();
-        } else {
-            return "";
-        }
+        return address == null ? "" : address.getHostAddress();
     }
 
+    /**
+     * @return the remote address as well: no reverse DNS lookup is made, it would block the
+     * request and let the peer's DNS choose what ends up in logs and lockouts
+     */
     @Override
     public String getRemoteHost() {
-        return inetSocketAddress.getHostName();
+        return getRemoteAddr();
     }
 
     @Override
     public int getRemotePort() {
         return inetSocketAddress.getPort();
+    }
+
+    /**
+     * @return the NAS-IP-Address attribute of the request, or an empty string; for information
+     * only
+     */
+    public String getNasIpAddress() {
+        return RadiusLibraryUtils.getAttributeValue(radiusPacket, "NAS-IP-Address");
     }
 
     @Override

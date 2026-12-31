@@ -12,9 +12,7 @@
         { "type" : "password",
           "value" : "testUser" }
       ],
-      "requiredActions": [
-        "UPDATE_RADIUS_PASSWORD"
-      ],
+      "requiredActions": [],
       "clientRoles": {
         "account": ["view-profile", "manage-account"]
       }
@@ -28,9 +26,7 @@
         { "type" : "password",
           "value" : "rejectUser" }
       ],
-      "requiredActions": [
-        "UPDATE_RADIUS_PASSWORD"
-      ],
+      "requiredActions": [],
       "realmRoles": [
         "offline_access",
         "uma_authorization",
@@ -49,9 +45,7 @@
         { "type" : "password",
           "value" : "acceptUser" }
       ],
-      "requiredActions": [
-        "UPDATE_RADIUS_PASSWORD"
-      ],
+      "requiredActions": [],
       "realmRoles": [
         "offline_access",
         "uma_authorization",
@@ -91,7 +85,7 @@
   "duplicateEmailsAllowed": false,
   "resetPasswordAllowed": false,
   "editUsernameAllowed": false,
-  "bruteForceProtected": false,
+  "bruteForceProtected": true,
   "permanentLockout": false,
   "maxFailureWaitSeconds": 900,
   "minimumQuickLoginWaitSeconds": 60,
@@ -1352,7 +1346,6 @@
     "strictTransportSecurity": "max-age=31536000; includeSubDomains"
   },
   "smtpServer": {},
-  "adminTheme": "radius",
   "eventsEnabled": false,
   "eventsListeners": [
     "jboss-logging"

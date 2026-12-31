@@ -1,11 +1,9 @@
 package com.github.vzakharchenko.radius.configuration;
 
+import com.github.vzakharchenko.radius.password.CredentialCipher;
 import com.github.vzakharchenko.radius.models.CoASettings;
-import com.github.vzakharchenko.radius.models.RadSecSettings;
 import com.github.vzakharchenko.radius.models.RadiusServerSettings;
 import com.github.vzakharchenko.radius.models.file.CoASettingsModel;
-import com.github.vzakharchenko.radius.models.file.RadSecSettingsModel;
-import com.github.vzakharchenko.radius.models.file.RadiusAccessModel;
 import com.github.vzakharchenko.radius.models.file.RadiusConfigModel;
 import com.github.vzakharchenko.radius.radius.handlers.protocols.ProtocolType;
 import org.jboss.logging.Logger;
@@ -13,12 +11,13 @@ import org.keycloak.util.JsonSerialization;
 
 import java.io.File;
 import java.io.IOException;
+import java.time.Duration;
+import java.time.format.DateTimeParseException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 import static com.github.vzakharchenko.radius.radius.handlers.protocols.ProtocolType.CHAP;
 import static com.github.vzakharchenko.radius.radius.handlers.protocols.ProtocolType.MSCHAPV2;
@@ -67,46 +66,69 @@ public class FileRadiusConfiguration implements IRadiusConfiguration {
         this.radiusSettings = radiusSettings;
     }
 
-    private RadSecSettings transform(RadSecSettingsModel radSecSettingsModel) {
-        RadSecSettings radSecSettings = new RadSecSettings();
-        if (radSecSettingsModel != null) {
-            radSecSettings.setCert(radSecSettingsModel.getCertificate());
-            radSecSettings.setPrivKey(radSecSettingsModel.getPrivateKey());
-            radSecSettings.setUseRadSec(radSecSettingsModel.isUseRadSec());
-            radSecSettings.setnThreads(radSecSettingsModel.getNumberThreads());
-        }
-        return radSecSettings;
-    }
-
     private CoASettings transform(CoASettingsModel coASettingsModel) {
         CoASettings coASettings = new CoASettings();
         if (coASettingsModel != null) {
             coASettings.setCoaPort(coASettingsModel.getPort());
             coASettings.setUseCoAPackage(coASettingsModel.isUseCoA());
+            coASettings.setRetention(retention(coASettingsModel.getRetention()));
         }
         return coASettings;
+    }
+
+    private static Duration retention(String value) {
+        if (value == null || value.isBlank()) {
+            return CoASettings.DEFAULT_RETENTION;
+        }
+        try {
+            return Duration.parse(value.trim());
+        } catch (DateTimeParseException e) {
+            throw new IllegalStateException("radius.config: \"coa.retention\" must be an "
+                    + "ISO-8601 duration such as \"P30D\"", e);
+        }
     }
 
     private RadiusServerSettings transform(RadiusConfigModel configModel) {
         RadiusServerSettings radiusServerSettings = new RadiusServerSettings();
         radiusServerSettings.setAccountPort(configModel.getAccountPort());
         radiusServerSettings.setAuthPort(configModel.getAuthPort());
-        radiusServerSettings.setSecret(configModel.getSharedSecret());
         radiusServerSettings.setNumberThreads(configModel.getNumberThreads());
-        radiusServerSettings.setRadSecSettings(transform(configModel.getRadsec()));
         radiusServerSettings.setCoASettings(transform(configModel.getCoa()));
         radiusServerSettings.setUseUdpRadius(configModel.isUseUdpRadius());
         radiusServerSettings.setExternalDictionary(configModel.getExternalDictionary());
 
         transformOtpWithoutPassword(configModel, radiusServerSettings);
 
-        if (configModel.getRadiusIpAccess() != null) {
-            radiusServerSettings
-                    .setAccessMap(configModel.getRadiusIpAccess().stream().collect(
-                            Collectors.toMap(RadiusAccessModel::getIp,
-                                    RadiusAccessModel::getSharedSecret)));
+        radiusServerSettings.setNasClients(NasClientFactory.create(configModel));
+        radiusServerSettings.setUpstreams(UpstreamFactory.create(configModel));
+        radiusServerSettings.setRadSecSettings(RadSecFactory.create(configModel.getRadsec(),
+                radiusServerSettings.getNasClients()));
+        radiusServerSettings.setCredentialKey(CredentialCipher.key(
+                configModel.getCredentialEncryptionKey(),
+                System.getenv(CredentialCipher.ENVIRONMENT_VARIABLE)));
+        requireKeyForLegacyProtocols(radiusServerSettings);
+        if (configModel.isUseUdpRadius() && radiusServerSettings.getNasClients().isEmpty()) {
+            throw new IllegalStateException("radius.config: no RADIUS clients are configured. "
+                    + "List the devices that may connect under \"clients\".");
         }
         return radiusServerSettings;
+    }
+
+    /**
+     * CHAP and MSCHAPv2 need a RADIUS password per user that can be read back. Such
+     * passwords are only kept encrypted, so allowing these protocols requires the key.
+     */
+    private static void requireKeyForLegacyProtocols(RadiusServerSettings settings) {
+        settings.legacyProtocolClient().filter(name -> settings.getCredentialKey() == null)
+                .ifPresent(name -> {
+                    throw new IllegalStateException("radius.config: client \"" + name
+                            + "\" allows CHAP or MSCHAPv2. These need a RADIUS password for "
+                            + "every user that can be read back, and such passwords are "
+                            + "only stored encrypted. Set \"credentialEncryptionKey\" (or "
+                            + "the environment variable "
+                            + CredentialCipher.ENVIRONMENT_VARIABLE + ") to the output of "
+                            + "\"openssl rand -base64 32\".");
+                });
     }
 
     @SuppressWarnings("deprecation")

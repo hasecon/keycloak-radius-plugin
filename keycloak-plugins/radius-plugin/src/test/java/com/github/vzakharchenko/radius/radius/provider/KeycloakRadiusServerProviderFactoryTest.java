@@ -1,7 +1,10 @@
 package com.github.vzakharchenko.radius.radius.provider;
 
+import com.github.vzakharchenko.radius.radius.server.KeycloakRadiusServer;
 import com.github.vzakharchenko.radius.radius.server.RadiusServerProviderFactory;
+import com.github.vzakharchenko.radius.radius.server.RadiusServerTestSupport;
 import com.github.vzakharchenko.radius.test.AbstractRadiusTest;
+import org.testng.annotations.AfterMethod;
 import org.testng.annotations.Test;
 
 import java.util.List;
@@ -12,6 +15,12 @@ import static org.testng.Assert.assertNotNull;
 public class KeycloakRadiusServerProviderFactoryTest extends AbstractRadiusTest {
     private final RadiusServerProviderFactory providerFactory = new RadiusServerProviderFactory();
 
+
+    /** The factory keeps one server; no test leaves it while its threads still start it. */
+    @AfterMethod(alwaysRun = true)
+    public void afterMethod() {
+        RadiusServerTestSupport.stop((KeycloakRadiusServer) providerFactory.create(session));
+    }
 
     @Override
     protected List<? extends Object> resetMock() {

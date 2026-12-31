@@ -13,8 +13,12 @@ import org.keycloak.representations.IDToken;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * Gives the web application of a logged-in user a RADIUS password for that user, in the ID
+ * token and the userinfo response. It is not an access token mapper: access tokens are passed
+ * on to other services, and a credential does not belong in them.
+ */
 public class RadiusPasswordMapper extends AbstractOIDCProtocolMapper implements
-        OIDCAccessTokenMapper,
         OIDCIDTokenMapper,
         UserInfoTokenMapper {
     public static final String OIDC_RADIUS_PASSWORD_ID = "oidc-radius-password";
@@ -48,7 +52,8 @@ public class RadiusPasswordMapper extends AbstractOIDCProtocolMapper implements
 
     @Override
     public String getHelpText() {
-        return "Send Session Password in token";
+        return "Sends a RADIUS password for the user in the ID token and the userinfo "
+                + "response, never in the access token. It is valid for at most five minutes.";
     }
 
     @Override

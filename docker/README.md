@@ -1,135 +1,118 @@
-# run Keycloak radius inside Docker
+# Keycloak with the RADIUS plugin in a container
 
-## Install Docker
+The image is the official Keycloak image (pinned by digest) with the provider JARs of this
+repository added and `kc.sh build` already run. It contains **no configuration and no
+secret**: Keycloak refuses to start until you mount a `radius.config`.
 
-First, [install and run Docker](https://docs.docker.com/engine/install/) on your Linux server.
-
-## Download
-
-Get the trusted build from the [Docker Hub registry](https://hub.docker.com/r/vassio/keycloak-radius-plugin/):
-
-```
-docker pull vassio/keycloak-radius-plugin
+```bash
+docker pull ghcr.io/hasecon/keycloak-radius-plugin:<plugin version>-<keycloak version>
 ```
 
-## Download multiarch(amd64, arm64, arm/v7)
+Images are published for `linux/amd64` and `linux/arm64`. The Docker Hub image
+`vassio/keycloak-radius-plugin` belongs to the archived project and is not updated.
 
-Get the trusted build from the [Docker Hub registry](https://hub.docker.com/r/vassio/keycloak-radius-plugin/):
+## Verify the image
 
-```
-docker pull vassio/keycloak-radius-plugin:latest-multiarch
-```
+Releases are signed with cosign (keyless) and carry a build attestation and an SBOM.
 
-## How to use this image
+```bash
+cosign verify ghcr.io/hasecon/keycloak-radius-plugin:<tag> \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp '^https://github\.com/hasecon/keycloak-radius-plugin/\.github/workflows/release\.yml@refs/tags/v'
 
-### Environment variables
-   This Docker image uses the following variables, that can be declared in an env file ([example](./.example.radius.env):
-```
-RADIUS_SHARED_SECRET="secret"
-RADIUS_UDP=true
-RADIUS_UDP_AUTH_PORT=1812
-RADIUS_UDP_ACCOUNT_PORT=1813
-RADIUS_RADSEC=false
-RADIUS_RADSEC_PRIVATEKEY="/config/private.key"
-RADIUS_RADSEC_CERTIFICATE="/config/public.crt"
-RADIUS_DICTIONARY=""
-RADIUS_COA=false
-RADIUS_COA_PORT="3799"
+gh attestation verify oci://ghcr.io/hasecon/keycloak-radius-plugin:<tag> \
+  --repo hasecon/keycloak-radius-plugin
 ```
 
-- **RADIUS_SHARED_SECRET** - Radius shared secret
-- **RADIUS_UDP** - use Radius auth and Account
-- **RADIUS_UDP_AUTH_PORT** - Auth port(if RADIUS_UDP = true)
-- **RADIUS_UDP_ACCOUNT_PORT** - Accounting port(if RADIUS_UDP = true)
-- **RADIUS_RADSEC** - use RadSec protocol
-- **RADIUS_RADSEC_PRIVATEKEY** - rsa private key for Rad Sec
-- **RADIUS_RADSEC_CERTIFICATE** - certificate for RadSec
-- **RADIUS_COA** -send disconnect message if the keycloak session has expired
-- **RADIUS_COA_PORT** - CoA port (Mikrotik:3799, Cisco:1700)
-- **RADIUS_DICTIONARY** - path to the dictionary file in freeradius format
+Deploy by digest (`...@sha256:...`), not by the `latest` tag.
 
-### [Keycloak Configuration](https://github.com/keycloak/keycloak-containers/blob/master/server/README.md)
+## Configuration
 
-### Start the Keycloak Radius Server (dev mode)
-Create a new Docker container from this image (replace `./radius.env` with your own `env` file):
+| | |
+|---|---|
+| `/opt/keycloak/radius-config/radius.config` | mount your [`radius.config`](../README.md#configuration) here, read-only |
+| `RADIUS_CONFIG_PATH` | set to `/opt/keycloak/radius-config` in the image |
+| `RADIUS_CREDENTIAL_KEY` | optional: the key for stored RADIUS passwords, instead of `credentialEncryptionKey` in the file |
+| Keycloak itself | the usual `KC_*` variables and `kc.sh` options, see the [Keycloak container guide](https://www.keycloak.org/server/containers) |
 
-```
-docker run -d --name keycloak-radius-plugin --env-file .example.radius.env --restart=always -p 8080:8080 -p1812:1812/udp -p1813:1813/udp vassio/keycloak-radius-plugin start-dev
-```
-- arm64, arm/v7 version
-```
-docker run -d --name keycloak-radius-plugin --env-file .example.radius.env --restart=always -p 8080:8080 -p1812:1812/udp -p1813:1813/udp vassio/keycloak-radius-plugin:latest-multiarch start-dev
-```
+The `RADIUS_SHARED_SECRET`, `RADIUS_UDP`, `RADIUS_RADSEC_*`, `RADIUS_COA*` and
+`RADIUS_DICTIONARY` variables of the 1.x image no longer exist. Everything is in
+`radius.config`; a starting point is
+[radius.config.example](../keycloak/build/ext/config/radius.config.example). Paths inside
+`radius.config` (RadSec certificates, an extra dictionary) are paths in the container, so
+mount those files too.
 
-### Start the Keycloak Radius Server (production mode)
-Create a new Docker container from this image (replace `./radius.env` with your own `env` file):
+Ports: 8080/8443 (Keycloak), 9000 (health and metrics), 1812/udp and 1813/udp (RADIUS),
+2083 (RadSec). Publish only the ones you use.
 
-[maltegrosse comment](https://github.com/vzakharchenko/keycloak-radius-plugin/issues/542#issuecomment-1094090516)
+## Production
 
-
-## RUN Instance
-###
-
-### docker  compose
-```
-docker network create docker_default
-docker-compose -f docker/docker-compose-keycloak.yaml create
-docker-compose -f docker/docker-compose-keycloak.yaml start
+```bash
+docker run -d --name keycloak --restart unless-stopped \
+  --network host \
+  -v /etc/keycloak-radius/radius.config:/opt/keycloak/radius-config/radius.config:ro \
+  --env-file /etc/keycloak-radius/keycloak.env \
+  ghcr.io/hasecon/keycloak-radius-plugin@sha256:<digest> start
 ```
 
-## RadSec configuration
+- **Keycloak settings.** `keycloak.env` holds the usual production settings (`KC_DB`,
+  `KC_DB_URL`, `KC_DB_USERNAME`, `KC_DB_PASSWORD`, `KC_HOSTNAME`, TLS or proxy settings). Keep
+  it readable by root only.
+- **Database.** The image is built with Keycloak's default build options. `start` detects
+  build options that differ (such as `KC_DB=postgres`) and rebuilds at startup. To avoid that
+  delay, derive your own image that runs `kc.sh build` with your options and start it with
+  `start --optimized`.
+- **Source addresses.** The plugin decides by the source address of a packet which device
+  sent it. Depending on the Docker network mode, published UDP ports can show every packet as
+  coming from the bridge gateway. Use host networking (as above) or a routed network such as
+  macvlan, so the plugin sees the real address of each device. If packets are dropped, the
+  Keycloak log names the address they appeared to come from.
+- **Secrets.** Give `radius.config` to the container read-only and readable by UID 1000 only.
+  Do not put secrets in the image or in the compose file.
+- **Exposure.** RADIUS over UDP belongs on a management network, not on the internet. Use
+  RadSec for devices that reach Keycloak over untrusted networks.
 
-1. [generate private and Public Key](../keycloak-plugins/rad-sec-plugin/README.md)
+More in the [hardening guide](../docs/security/hardening.md).
 
-2. [docker-compose-keycloak.yaml](docker-compose-keycloak.yaml):
-```
-RADIUS_RADSEC = 'true'
-RADIUS_RADSEC_PRIVATEKEY = /config/private.key
-RADIUS_RADSEC_CERTIFICATE = /config/public.crt
-```
+## Try it out
 
-## Example Radius Realm
+[compose.yaml](compose.yaml) builds the image from this checkout and starts Keycloak in
+development mode with an [example realm](config/realm-example.json). **Demonstration only**:
+embedded database, plain HTTP, known user passwords. The admin console and the RADIUS ports
+are bound to `127.0.0.1`.
 
-|                    |                      |
-|:-------------------|:---------------------|
-| Realm              | Radius-Realm-example |
-| Radius Client Name | Radius               |
-| User               | testUser             |
-| Password           | testUser             |
-1. login with testUser/testUser to [http://localhost:8090/auth/realms/Radius-Realm-example/protocol/openid-connect/auth?client_id=account&redirect_uri=http%3A%2F%2Flocalhost%3A8090%2Fauth&state=0&response_type=code&scope=openid
-](http://localhost:8090/auth/realms/Radius-Realm-example/protocol/openid-connect/auth?client_id=account&redirect_uri=http%3A%2F%2Flocalhost%3A8090%2Fauth%2Frealms%2FRadius-Realm-example%2Faccount%2Flogin-redirect?path%3Dapplications&state=0%2F84406c9b-2682-4af3-b367-d9ae37e9a34f&response_type=code&scope=openid)
-2. reset Radius Password
-
-## Logging
-```
-docker logs keycloak-radius-plugin -f
-```
-
-## Bash shell inside container
-To start a Bash session in the running container:
-```
-docker exec -it keycloak-radius-plugin bash
-```
-
-## Bash shell inside container
-To start a Bash session in the running container:
-```
-docker exec -it keycloak-radius-plugin bash
+```bash
+cd docker
+cp ../keycloak/build/ext/config/radius.config.example radius.config
+# edit radius.config: your own secret, the addresses of your test client, realm "Radius-Realm-example"
+printf 'KC_BOOTSTRAP_ADMIN_USERNAME=admin\nKC_BOOTSTRAP_ADMIN_PASSWORD=%s\n' \
+    "$(openssl rand -base64 18)" > .env
+docker compose up --build
 ```
 
+| Example realm | |
+|---|---|
+| Realm | `Radius-Realm-example` |
+| User / password | `testUser` / `testUser` |
 
-## [build and Run locally](local.sh)
-
-```
-docker stop keycloak-radius-plugin
-docker rm keycloak-radius-plugin
-set -e
-docker build -t keycloak-radius-plugin .
-docker run --env-file ./example.radius.env -e KEYCLOAK_ADMIN_PASSWORD="admin" -e KEYCLOAK_ADMIN="admin" --name=keycloak-radius-plugin keycloak-radius-plugin  start-dev
-
+```bash
+echo 'User-Name=testUser,User-Password=testUser,Message-Authenticator=0x00' | \
+  radclient -x localhost:1812 auth '<your secret>'
 ```
 
-## Deploy new release to dockerhub
+`radclient` (from FreeRADIUS) fills in the Message-Authenticator and should print
+`Received Access-Accept`. Without that attribute the request is dropped and `radclient`
+reports no reply.
+
+## Build and test the image yourself
+
+From the repository root:
+
+```bash
+docker build -f docker/Dockerfile -t keycloak-radius-plugin:local .
+scripts/image-smoke-test.sh keycloak-radius-plugin:local
 ```
-./docker.publish.sh
-```
+
+The smoke test checks that the container fails without `radius.config`, and that a RADIUS
+login against the example realm is accepted with the right password and rejected with a
+wrong one.

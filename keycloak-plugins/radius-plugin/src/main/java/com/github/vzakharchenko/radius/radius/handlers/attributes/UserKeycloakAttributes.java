@@ -4,7 +4,6 @@ import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.UserModel;
 import org.tinyradius.packet.AccessRequest;
 
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -34,10 +33,7 @@ public class UserKeycloakAttributes extends AbstractKeycloakAttributes<UserModel
                 .collect(Collectors.toMap(Map.Entry::getKey,
                         entry -> entry.getValue() != null ?
                                 new HashSet<>(entry.getValue()) : new HashSet<>()));
-        if (conditionalAttributes(collect)) {
-            return collect;
-        }
-        return new HashMap<>();
+        return filter(collect);
     }
 
 }

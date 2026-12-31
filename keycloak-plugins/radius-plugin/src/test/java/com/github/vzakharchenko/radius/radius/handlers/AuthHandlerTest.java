@@ -38,7 +38,7 @@ public class AuthHandlerTest extends AbstractRadiusTest {
     public void beforeMethods() {
         AccessRequest accessRequest = new AccessRequest(realDictionary,
                 0, new byte[16], "test", "p");
-        radiusEndpoint = new RadiusEndpoint(InetSocketAddress.createUnresolved("0", 0),
+        radiusEndpoint = new RadiusEndpoint(new InetSocketAddress("127.0.0.1", 0),
                 "testSecret");
         requestCtx = new RequestCtx(accessRequest, radiusEndpoint);
 

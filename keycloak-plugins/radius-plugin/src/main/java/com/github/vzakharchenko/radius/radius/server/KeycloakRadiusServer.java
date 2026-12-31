@@ -33,6 +33,7 @@ public final class KeycloakRadiusServer
     public static final String MS = "MS";
     private static final Logger LOGGER = Logger.getLogger(KeycloakRadiusServer.class);
     private RadiusServer server;
+    private EventLoopGroup eventLoopGroup;
 
 
     public KeycloakRadiusServer(KeycloakSession session) {
@@ -40,7 +41,7 @@ public final class KeycloakRadiusServer
         RadiusServerSettings radiusSettings = RadiusConfigHelper
                 .getConfig().getRadiusSettings();
         if (radiusSettings.isUseUdpRadius()) {
-            final EventLoopGroup eventLoopGroup = createEventLoopGroup(radiusSettings);
+            eventLoopGroup = createEventLoopGroup(radiusSettings);
             final Bootstrap bootstrap = new Bootstrap()
                     .channel(NioDatagramChannel.class).group(eventLoopGroup);
             server = createRadiusServer(session, bootstrap, radiusSettings);
@@ -83,13 +84,17 @@ public final class KeycloakRadiusServer
                 new ChannelInitializer<DatagramChannel>() {
                     @Override
                     protected void initChannel(DatagramChannel ch) {
-                        ch.pipeline().addLast(serverPacketCodec, authChannel(session));
+                        ch.pipeline().addLast(
+                                new RadiusDatagramGuard(RadiusDatagramGuard.Port.AUTHENTICATION),
+                                serverPacketCodec, authChannel(session));
                     }
                 },
                 new ChannelInitializer<DatagramChannel>() {
                     @Override
                     protected void initChannel(DatagramChannel ch) {
-                        ch.pipeline().addLast(serverPacketCodec, accountChannel(session));
+                        ch.pipeline().addLast(
+                                new RadiusDatagramGuard(RadiusDatagramGuard.Port.ACCOUNTING),
+                                serverPacketCodec, accountChannel(session));
                     }
                 },
                 new InetSocketAddress(radiusSettings.getAuthPort()), new InetSocketAddress(
@@ -97,9 +102,31 @@ public final class KeycloakRadiusServer
     }
 
     @Override
+    public void stop() {
+        if (server != null) {
+            server.close();
+            eventLoopGroup.shutdownGracefully();
+            LOGGER.info("RADIUS server stopped");
+        }
+    }
+
+    /**
+     * A separate RADIUS password is only needed for CHAP and MSCHAPv2; PAP checks the
+     * Keycloak credentials.
+     */
+    private static boolean legacyProtocolAllowed() {
+        return RadiusConfigHelper.getConfig().getRadiusSettings()
+                .legacyProtocolClient().isPresent();
+    }
+
+    /**
+     * Offers the action "Update Radius Password" in a new realm, if a client may use a
+     * protocol that needs a RADIUS password.
+     */
+    @Override
     public boolean init(RealmModel realmModel) {
         boolean changed = false;
-        if (realmModel
+        if (legacyProtocolAllowed() && realmModel
                 .getRequiredActionProviderByAlias(
                         RADIUS_UPDATE_PASSWORD) == null) {
             RequiredActionProviderModel updatePassword = new RequiredActionProviderModel();

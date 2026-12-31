@@ -1,12 +1,11 @@
 package com.github.vzakharchenko.radius.proxy;
 
-import com.github.vzakharchenko.radius.proxy.proxy.IComponentProxy;
+import com.github.vzakharchenko.radius.providers.IUpstreamCall;
 import com.github.vzakharchenko.radius.test.AbstractRadiusTest;
-import org.mockito.Mock;
+import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 import org.tinyradius.packet.AccessRequest;
 import org.tinyradius.packet.AccountingRequest;
-import org.tinyradius.packet.RadiusPacket;
 import org.tinyradius.packet.RadiusPackets;
 import org.tinyradius.server.RequestCtx;
 import org.tinyradius.util.RadiusEndpoint;
@@ -14,25 +13,17 @@ import org.tinyradius.util.RadiusEndpoint;
 import java.net.InetSocketAddress;
 
 import static com.github.vzakharchenko.radius.proxy.RadiusProxy.RADIUS_PROXY;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.reset;
-import static org.mockito.Mockito.when;
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertSame;
 
 public class RadiusProxyTest extends AbstractRadiusTest {
-    private RadiusProxy radiusProxy = new RadiusProxy();
-    @Mock
-    private IComponentProxy componentProxy;
-
-    private RadiusPacket radiusPacket;
+    private final RadiusProxy radiusProxy = new RadiusProxy();
+    private final IUpstreamCall call = localAnswer -> localAnswer;
     private RadiusEndpoint radiusEndpoint;
 
-    @Test
+    @BeforeMethod
     public void beforeMethods() {
-        reset(componentProxy);
-        radiusProxy.setComponentProxy(componentProxy);
-        radiusPacket = RadiusPackets.create(realDictionary, 1, 1);
-        when(componentProxy.proxy(any(), any(), any())).thenReturn(radiusPacket);
+        radiusProxy.setComponentProxy((session, request) -> call);
         radiusEndpoint = new RadiusEndpoint(
                 new InetSocketAddress(0), "test");
     }
@@ -47,31 +38,26 @@ public class RadiusProxyTest extends AbstractRadiusTest {
     }
 
     @Test
-    public void testProxyAccessRequest() {
+    public void accessRequestIsPrepared() {
         RequestCtx requestCtx = new RequestCtx(
                 new AccessRequest(realDictionary, 1,
                         new byte[16]), radiusEndpoint);
-        RadiusPacket proxy = radiusProxy.proxy(session,
-                requestCtx, RadiusPackets.create(realDictionary, 3, 1));
-        assertEquals(proxy, radiusPacket);
+        assertSame(radiusProxy.prepare(session, requestCtx), call);
     }
 
     @Test
-    public void testProxyAccountingRequest() {
+    public void accountingRequestIsPrepared() {
         RequestCtx requestCtx = new RequestCtx(
                 new AccountingRequest(realDictionary, 1,
                         new byte[16]), radiusEndpoint);
-        RadiusPacket proxy = radiusProxy.proxy(session, requestCtx,
-                RadiusPackets.create(realDictionary, 3, 1));
-        assertEquals(proxy, radiusPacket);
+        assertSame(radiusProxy.prepare(session, requestCtx), call);
     }
 
     @Test(expectedExceptions = IllegalStateException.class)
-    public void testProxyError() {
+    public void otherPacketsAreRefused() {
         RequestCtx requestCtx = new RequestCtx(
                 RadiusPackets.create(realDictionary, 41,
                         1, new byte[16]), radiusEndpoint);
-        radiusProxy.proxy(session, requestCtx,
-                RadiusPackets.create(realDictionary, 3, 1));
+        radiusProxy.prepare(session, requestCtx);
     }
 }

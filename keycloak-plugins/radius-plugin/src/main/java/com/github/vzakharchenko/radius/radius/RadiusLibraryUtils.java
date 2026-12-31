@@ -2,7 +2,7 @@ package com.github.vzakharchenko.radius.radius;
 
 import com.github.vzakharchenko.radius.event.log.EventLoggerUtils;
 import com.github.vzakharchenko.radius.models.Attribute26Holder;
-import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Strings;
 import org.jboss.logging.Logger;
 import org.keycloak.authentication.authenticators.client.ClientIdAndSecretAuthenticator;
 import org.keycloak.common.ClientConnection;
@@ -20,13 +20,22 @@ import org.tinyradius.packet.RadiusPacket;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.util.Comparator;
 import java.util.Objects;
 
 import static com.github.vzakharchenko.radius.client.RadiusLoginProtocolFactory.RADIUS_PROTOCOL;
 
 public final class RadiusLibraryUtils {
 
+    /**
+     * Client attribute: "true" lets the service account of the client log in to RADIUS with
+     * the client secret as password. Off unless set.
+     */
+    public static final String SERVICE_ACCOUNT_PASSWORD = "radius.serviceAccountPassword";
+
     private static final Logger LOGGER = Logger.getLogger(RadiusLibraryUtils.class);
+    private static final String NO_RADIUS_CLIENT =
+            "No enabled client with the radius protocol was found";
 
     private RadiusLibraryUtils() {
     }
@@ -59,7 +68,7 @@ public final class RadiusLibraryUtils {
     }
 
     public static String getRealUserName(String username, RealmModel realm) {
-        return StringUtils.removeEnd(username, "@" + realm.getName());
+        return Strings.CS.removeEnd(username, "@" + realm.getName());
     }
 
     public static UserModel getUserByUsername(KeycloakSession localSession,
@@ -74,8 +83,8 @@ public final class RadiusLibraryUtils {
     public static UserModel getServiceAccount(KeycloakSession localSession,
                                               String username, RealmModel realm) {
         ClientModel clientModel = realm.getClientsStream()
-                .filter(cm -> cm.getClientId().equalsIgnoreCase(username) ||
-                        cm.getClientId().equalsIgnoreCase(getRealUserName(username, realm)))
+                .filter(cm -> cm.isEnabled() && (cm.getClientId().equalsIgnoreCase(username) ||
+                        cm.getClientId().equalsIgnoreCase(getRealUserName(username, realm))))
                 .findFirst().orElse(null);
 
         return clientModel != null ? localSession.users().getServiceAccount(clientModel) : null;
@@ -112,17 +121,18 @@ public final class RadiusLibraryUtils {
     public static ClientModel getClient(ClientConnection clientConnection,
                                         KeycloakSession session,
                                         RealmModel realmModel) {
+        // disabled clients do not count, and the choice must not depend on database order
         ClientModel client = realmModel.getClientsStream()
-                .filter(c -> Objects.equals(c.getProtocol(), RADIUS_PROTOCOL))
-                .findFirst().orElse(null);
+                .filter(c -> c.isEnabled() && Objects.equals(c.getProtocol(), RADIUS_PROTOCOL))
+                .min(Comparator.comparing(ClientModel::getClientId))
+                .orElse(null);
         if (client == null) {
             EventBuilder event = EventLoggerUtils.createEvent(session, realmModel,
                     clientConnection);
-            LOGGER.error("Client with radius protocol does not found");
+            LOGGER.error(NO_RADIUS_CLIENT);
             event.event(EventType.LOGIN_ERROR)
-                    .detail(EventLoggerUtils.RADIUS_MESSAGE,
-                            "Client with radius protocol does not found")
-                    .error("Client with radius protocol does not found");
+                    .detail(EventLoggerUtils.RADIUS_MESSAGE, NO_RADIUS_CLIENT)
+                    .error(NO_RADIUS_CLIENT);
         }
         return client;
     }
@@ -144,6 +154,27 @@ public final class RadiusLibraryUtils {
         }
     }
 
+    /**
+     * Why this account may not log in through RADIUS, or null if it may. A pending required
+     * action (a temporary password, an unfinished OTP setup, ...) blocks a web login until it
+     * is completed; RADIUS cannot complete it, so it refuses.
+     */
+    public static String loginRefusalReason(UserModel user) {
+        String reason = null;
+        if (user == null) {
+            reason = "user does not exist";
+        } else if (!user.isEnabled()) {
+            reason = "user is disabled";
+        } else if (user.getRequiredActionsStream().findAny().isPresent()) {
+            reason = "user has a pending required action";
+        }
+        return reason;
+    }
+
+    /**
+     * @return the client secret as RADIUS password of the service account of a client, if
+     * that client has opted in with the attribute {@link #SERVICE_ACCOUNT_PASSWORD}; else null
+     */
     public static String getServiceAccountPassword(UserModel userModel,
                                                    RealmModel realmModel) {
         if (userModel != null && userModel.isEnabled()
@@ -151,10 +182,10 @@ public final class RadiusLibraryUtils {
             ClientModel clientModel = realmModel.
                     getClientById(userModel
                             .getServiceAccountClientLink());
-            return ClientIdAndSecretAuthenticator.PROVIDER_ID.equals(
-                    clientModel.getClientAuthenticatorType()
-            ) ?
-                    clientModel.getSecret() : null;
+            return clientModel != null && clientModel.isEnabled()
+                    && Boolean.parseBoolean(clientModel.getAttribute(SERVICE_ACCOUNT_PASSWORD))
+                    && ClientIdAndSecretAuthenticator.PROVIDER_ID.equals(
+                    clientModel.getClientAuthenticatorType()) ? clientModel.getSecret() : null;
         }
         return null;
     }

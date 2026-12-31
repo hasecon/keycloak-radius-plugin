@@ -1,5 +1,7 @@
 package com.github.vzakharchenko.radius.configuration;
 
+import com.github.vzakharchenko.radius.test.ModelBuilder;
+import com.github.vzakharchenko.radius.models.file.RadiusClientModel;
 import com.github.vzakharchenko.radius.models.RadiusServerSettings;
 import com.github.vzakharchenko.radius.models.file.CoASettingsModel;
 import com.github.vzakharchenko.radius.models.file.RadSecSettingsModel;
@@ -15,10 +17,12 @@ import org.testng.annotations.Test;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.InetAddress;
 import java.nio.charset.Charset;
 import java.util.List;
 import java.util.Set;
 
+import static org.testng.Assert.assertNull;
 import static org.testng.Assert.*;
 import static uk.org.webcompere.systemstubs.SystemStubs.withEnvironmentVariable;
 
@@ -26,19 +30,23 @@ public class FileRadiusConfigurationTest extends AbstractRadiusTest {
     private final FileRadiusConfiguration radiusConfiguration = new FileRadiusConfiguration();
     private final File config = new File("config", "radius.config");
 
+    private static final String GLOBAL_SECRET = "global-Shared-Secret-0123";
+    private static final String IP_SECRET = "per-address-Secret-4567";
+
     private RadiusConfigModel radiusConfigModel;
 
     @BeforeMethod
     public void beforeMethod() throws IOException {
         radiusConfigModel = new RadiusConfigModel();
         radiusConfigModel.setAuthPort(1813);
-        radiusConfigModel.setSharedSecret("GlobalShared");
+        radiusConfigModel.setSharedSecret(GLOBAL_SECRET);
+        radiusConfigModel.setAllowAnyClient(true);
         radiusConfigModel.setNumberThreads(19);
         radiusConfigModel.setUseUdpRadius(true);
         radiusConfigModel.setOtpWithoutPassword(Set.of("CHAP", "MSCHAPV2", "PAP"));
         RadiusAccessModel radiusAccessModel = new RadiusAccessModel();
-        radiusAccessModel.setIp("ip");
-        radiusAccessModel.setSharedSecret("ip");
+        radiusAccessModel.setIp("192.0.2.7");
+        radiusAccessModel.setSharedSecret(IP_SECRET);
         radiusConfigModel.setRadiusIpAccess(List.of(radiusAccessModel));
         CoASettingsModel coASettingsModel = new CoASettingsModel();
         coASettingsModel.setPort(1000);
@@ -116,10 +124,28 @@ public class FileRadiusConfigurationTest extends AbstractRadiusTest {
     public void testRadSecConfigurationTrue() throws IOException {
         RadSecSettingsModel radsec = new RadSecSettingsModel();
         radsec.setUseRadSec(true);
+        radsec.setCertificate("server.pem");
+        radsec.setPrivateKey("server.key");
+        radsec.setTrustedCertificates("ca.pem");
+        com.github.vzakharchenko.radius.models.file.RadSecClientModel device =
+                new com.github.vzakharchenko.radius.models.file.RadSecClientModel();
+        device.setName("wlc");
+        device.setSubjects(java.util.List.of("wlc.example.org"));
+        radsec.getClients().add(device);
         radiusConfigModel.setRadsec(radsec);
         RadiusServerSettings radiusSettings = writeModelAndGetSettings();
         assertNotNull(radiusSettings);
         assertTrue(radiusSettings.getRadSecSettings().isUseRadSec());
+        assertEquals(radiusSettings.getRadSecSettings().getClients().size(), 1);
+    }
+
+    /** K5: RadSec without a CA and a list of devices is refused, not started open. */
+    @Test(expectedExceptions = IllegalStateException.class)
+    public void radSecWithoutClientsIsRefused() throws IOException {
+        RadSecSettingsModel radsec = new RadSecSettingsModel();
+        radsec.setUseRadSec(true);
+        radiusConfigModel.setRadsec(radsec);
+        writeModelAndGetSettings();
     }
 
     @Test
@@ -242,5 +268,82 @@ public class FileRadiusConfigurationTest extends AbstractRadiusTest {
         assertTrue(radiusSettings.isOtpWithoutPassword(ProtocolType.CHAP));
         assertTrue(radiusSettings.isOtpWithoutPassword(ProtocolType.MSCHAPV2));
         assertFalse(radiusSettings.isOtpWithoutPassword(ProtocolType.PAP));
+    }
+
+    @Test
+    public void legacySettingsBecomeClients() throws Exception {
+        RadiusServerSettings settings = radiusConfiguration.getRadiusSettings();
+        assertEquals(settings.findNasClient(InetAddress.getByName("192.0.2.7")).getSecret(),
+                IP_SECRET);
+        assertEquals(settings.findNasClient(InetAddress.getByName("198.51.100.1")).getSecret(),
+                GLOBAL_SECRET);
+        assertEquals(settings.findNasClient(InetAddress.getByName("2001:db8::1")).getSecret(),
+                GLOBAL_SECRET);
+    }
+
+    /** H14: the secret from the old example configuration must stop the server. */
+    @Test(expectedExceptions = IllegalStateException.class,
+            expectedExceptionsMessageRegExp = ".*well-known default.*")
+    public void wellKnownSecretIsRefused() throws IOException {
+        radiusConfigModel.setSharedSecret("secret");
+        writeModelAndGetSettings();
+    }
+
+    /** H10: without allowAnyClient the global secret no longer admits every address. */
+    @Test(expectedExceptions = IllegalStateException.class,
+            expectedExceptionsMessageRegExp = ".*no longer admits every address.*")
+    public void globalSecretAloneIsRefused() throws IOException {
+        radiusConfigModel.setAllowAnyClient(false);
+        radiusConfigModel.setRadiusIpAccess(null);
+        writeModelAndGetSettings();
+    }
+
+    @Test(expectedExceptions = IllegalStateException.class,
+            expectedExceptionsMessageRegExp = ".*no RADIUS clients are configured.*")
+    public void udpWithoutClientsIsRefused() throws IOException {
+        radiusConfigModel.setAllowAnyClient(false);
+        radiusConfigModel.setSharedSecret(null);
+        radiusConfigModel.setRadiusIpAccess(null);
+        writeModelAndGetSettings();
+    }
+
+    private RadiusClientModel legacyProtocolClient() {
+        RadiusClientModel client = new RadiusClientModel();
+        client.setName("old-switch");
+        client.setAddresses(List.of("192.0.2.50"));
+        client.setSharedSecret("old-switch-Secret-8901");
+        client.setProtocols(List.of("PAP", "MSCHAPV2"));
+        return client;
+    }
+
+    /** H15: a RADIUS password that can be read back is only kept encrypted. */
+    @Test(expectedExceptions = IllegalStateException.class,
+            expectedExceptionsMessageRegExp = ".*old-switch.*credentialEncryptionKey.*")
+    public void legacyProtocolWithoutCredentialKeyIsRefused() throws IOException {
+        radiusConfigModel.setClients(List.of(legacyProtocolClient()));
+        writeModelAndGetSettings();
+    }
+
+    @Test
+    public void legacyProtocolWithCredentialKeyStarts() throws IOException {
+        radiusConfigModel.setClients(List.of(legacyProtocolClient()));
+        radiusConfigModel.setCredentialEncryptionKey(ModelBuilder.CREDENTIAL_KEY);
+        RadiusServerSettings settings = writeModelAndGetSettings();
+        assertNotNull(settings.getCredentialKey());
+        assertEquals(settings.legacyProtocolClient().orElseThrow(), "old-switch");
+    }
+
+    @Test
+    public void papOnlyNeedsNoCredentialKey() {
+        RadiusServerSettings settings = radiusConfiguration.getRadiusSettings();
+        assertNull(settings.getCredentialKey());
+        assertTrue(settings.legacyProtocolClient().isEmpty());
+    }
+
+    @Test(expectedExceptions = IllegalStateException.class,
+            expectedExceptionsMessageRegExp = ".*must be 32 bytes in Base64.*")
+    public void malformedCredentialKeyIsRefused() throws IOException {
+        radiusConfigModel.setCredentialEncryptionKey("too-short");
+        writeModelAndGetSettings();
     }
 }

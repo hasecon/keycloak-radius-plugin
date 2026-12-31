@@ -1,0 +1,181 @@
+{
+  "realm": "radius-it-2",
+  "enabled": true,
+  "sslRequired": "none",
+  "clients": [
+    {
+      "clientId": "radius-nas",
+      "name": "RADIUS network access servers",
+      "enabled": true,
+      "protocol": "radius-protocol",
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false
+    },
+    {
+      "clientId": "it-web",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true
+    },
+    {
+      "clientId": "it-portal",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "radius-session-password",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-radius-password",
+          "config": {
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "oneTimePassword": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "zoe",
+      "enabled": true,
+      "firstName": "Zoe",
+      "lastName": "Example",
+      "email": "zoe@example.test",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "zoe-Password-1",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "lena",
+      "enabled": true,
+      "firstName": "Lena",
+      "lastName": "Example",
+      "email": "lena@example.test",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "lena-Password-1",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "mike",
+      "enabled": true,
+      "firstName": "Mike",
+      "lastName": "Example",
+      "email": "mike@example.test",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "mike-Password-1",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "nina",
+      "enabled": true,
+      "firstName": "Nina",
+      "lastName": "Example",
+      "email": "nina@example.test",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "nina-Password-1",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "oscar",
+      "enabled": true,
+      "firstName": "Oscar",
+      "lastName": "Example",
+      "email": "oscar@example.test",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "oscar-Password-1",
+          "temporary": false
+        },
+        {
+          "type": "otp",
+          "userLabel": "integration test",
+          "secretData": "{\"value\": \"it-totp-secret-0123456789\"}",
+          "credentialData": "{\"subType\": \"totp\", \"digits\": 6, \"counter\": 0, \"period\": 30, \"algorithm\": \"HmacSHA1\"}"
+        }
+      ]
+    },
+    {
+      "username": "peggy",
+      "enabled": true,
+      "firstName": "Peggy",
+      "lastName": "Example",
+      "email": "peggy@example.test",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "peggy-Password-1",
+          "temporary": false
+        },
+        {
+          "type": "otp",
+          "userLabel": "integration test",
+          "secretData": "{\"value\": \"it-hotp-secret-0123456789\"}",
+          "credentialData": "{\"subType\": \"hotp\", \"digits\": 6, \"counter\": 0, \"period\": 30, \"algorithm\": \"HmacSHA1\"}"
+        }
+      ]
+    },
+    {
+      "username": "quinn",
+      "enabled": true,
+      "firstName": "Quinn",
+      "lastName": "Example",
+      "email": "quinn@example.test",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "quinn-Password-1",
+          "temporary": false
+        }
+      ]
+    }
+  ],
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 3,
+  "waitIncrementSeconds": 600,
+  "maxFailureWaitSeconds": 900,
+  "maxDeltaTimeSeconds": 43200,
+  "quickLoginCheckMilliSeconds": 1,
+  "minimumQuickLoginWaitSeconds": 1,
+  "eventsEnabled": true,
+  "eventsExpiration": 3600,
+  "otpPolicyType": "totp",
+  "otpPolicyAlgorithm": "HmacSHA1",
+  "otpPolicyDigits": 6,
+  "otpPolicyPeriod": 30,
+  "otpPolicyLookAheadWindow": 1,
+  "otpPolicyInitialCounter": 0
+}

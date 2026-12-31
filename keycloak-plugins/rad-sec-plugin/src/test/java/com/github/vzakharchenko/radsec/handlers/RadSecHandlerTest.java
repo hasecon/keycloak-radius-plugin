@@ -16,7 +16,11 @@ import org.tinyradius.util.RadiusEndpoint;
 
 import java.net.InetSocketAddress;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verify;
 import static org.testng.Assert.assertEquals;
 
@@ -66,11 +70,14 @@ public class RadSecHandlerTest extends AbstractRadiusTest {
     }
 
 
-    @Test(expectedExceptions = IllegalStateException.class)
-    public void testErrorPackage() {
-        RequestCtx requestCtx = new RequestCtx(new RadiusPacket(realDictionary, 1, 1, new byte[16]),
+    @Test
+    public void packetWithoutAHandlerIsIgnored() {
+        RequestCtx requestCtx = new RequestCtx(new RadiusPacket(realDictionary, 40, 1, new byte[16]),
                 new RadiusEndpoint(new InetSocketAddress(0), "test"));
         radSecHandler.create(session);
+        when(ctx.channel()).thenReturn(mock(io.netty.channel.Channel.class));
         radSecHandler.channelReadRadius(ctx, requestCtx);
+        verify(session.getProvider(IRadiusAuthHandlerProvider.class), never())
+                .directRead(any(), any());
     }
 }

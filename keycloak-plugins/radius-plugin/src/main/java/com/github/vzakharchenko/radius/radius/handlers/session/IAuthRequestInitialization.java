@@ -11,6 +11,14 @@ public interface IAuthRequestInitialization {
                  AuthProtocol protocol,
                  KeycloakSession threadSession);
 
-    void afterAuth(int action,
-                   KeycloakSession threadSession);
+    /**
+     * Records the final outcome: audit event and brute force detection.
+     *
+     * @param threadSession a session with an open transaction; it need not be the session
+     *                      the login was checked in
+     * @param subject       who logged in; null if the request never got as far as a user
+     */
+    void afterAuth(AuthOutcome outcome,
+                   KeycloakSession threadSession,
+                   AuthSubject subject);
 }

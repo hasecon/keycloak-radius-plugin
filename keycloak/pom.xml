@@ -1,16 +1,25 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
-  <groupId>com.github.vzakharchenko</groupId>
-  <artifactId>keycloak</artifactId>
-  <version>1.6.2-SNAPSHOT</version>
+
+  <parent>
+    <groupId>io.github.hasecon</groupId>
+    <artifactId>keycloak-radius-parent</artifactId>
+    <version>2.0.0-SNAPSHOT</version>
+    <relativePath>../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>keycloak-radius-distribution</artifactId>
   <packaging>pom</packaging>
 
+  <name>Keycloak distribution with the RADIUS plugins (development)</name>
+  <description>Unpacks a Keycloak release and installs the plugin JARs into it. Meant for local development.</description>
+
   <properties>
-    <keycloak.version>26.5.4</keycloak.version>
-    <production>false</production>
+    <!-- keycloak.version is inherited from the root pom.xml -->
     <keycloak-plugin.version>${project.version}</keycloak-plugin.version>
   </properties>
+
   <build>
     <pluginManagement>
       <plugins>
@@ -22,17 +31,17 @@
         <plugin>
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-antrun-plugin</artifactId>
-          <version>3.1.0</version>
+          <version>3.2.0</version>
         </plugin>
         <plugin>
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-assembly-plugin</artifactId>
-          <version>3.7.1</version>
+          <version>3.8.0</version>
         </plugin>
         <plugin>
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-dependency-plugin</artifactId>
-          <version>3.8.1</version>
+          <version>3.11.0</version>
         </plugin>
       </plugins>
     </pluginManagement>
@@ -57,13 +66,11 @@
             </goals>
             <phase>validate</phase>
           </execution>
-          <execution/>
         </executions>
       </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-antrun-plugin</artifactId>
-        <version>3.1.0</version>
         <executions>
           <execution>
             <id>build-configs</id>
@@ -76,7 +83,6 @@
                 <ant antfile="build/build.xml" inheritRefs="false">
                   <target name="build_project"/>
                   <property name="KEYCLOAK_VERSION" value="${keycloak.version}"/>
-                  <property name="PRODUCTION" value="${production}"/>
                 </ant>
               </target>
             </configuration>
@@ -86,7 +92,6 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-assembly-plugin</artifactId>
-        <version>3.6.0</version>
         <executions>
           <execution>
             <id>package_keycloak_with_radius</id>
@@ -117,53 +122,46 @@
             <configuration>
               <artifactItems>
                 <artifactItem>
-                  <groupId>com.github.vzakharchenko</groupId>
+                  <groupId>${project.groupId}</groupId>
                   <artifactId>radius-plugin</artifactId>
                   <version>${keycloak-plugin.version}</version>
                   <outputDirectory>target/artifacts/radius-plugin</outputDirectory>
                 </artifactItem>
                 <artifactItem>
-                  <groupId>com.github.vzakharchenko</groupId>
+                  <groupId>${project.groupId}</groupId>
                   <artifactId>rad-sec-plugin</artifactId>
                   <version>${keycloak-plugin.version}</version>
                   <outputDirectory>target/artifacts/rad-sec-plugin</outputDirectory>
                 </artifactItem>
                 <artifactItem>
-                  <groupId>com.github.vzakharchenko</groupId>
+                  <groupId>${project.groupId}</groupId>
                   <artifactId>mikrotik-radius-plugin</artifactId>
                   <version>${keycloak-plugin.version}</version>
                   <outputDirectory>target/artifacts/mikrotik-radius-plugin</outputDirectory>
                 </artifactItem>
                 <artifactItem>
-                  <groupId>com.github.vzakharchenko</groupId>
+                  <groupId>${project.groupId}</groupId>
                   <artifactId>cisco-radius-plugin</artifactId>
                   <version>${keycloak-plugin.version}</version>
                   <outputDirectory>target/artifacts/cisco-radius-plugin</outputDirectory>
                 </artifactItem>
                 <artifactItem>
-                  <groupId>com.github.vzakharchenko</groupId>
+                  <groupId>${project.groupId}</groupId>
                   <artifactId>chillispot-radius-plugin</artifactId>
                   <version>${keycloak-plugin.version}</version>
                   <outputDirectory>target/artifacts/chillispot-radius-plugin</outputDirectory>
                 </artifactItem>
                 <artifactItem>
-                  <groupId>com.github.vzakharchenko</groupId>
+                  <groupId>${project.groupId}</groupId>
                   <artifactId>radius-disconnect-plugin</artifactId>
                   <version>${keycloak-plugin.version}</version>
                   <outputDirectory>target/artifacts/radius-disconnect-plugin</outputDirectory>
                 </artifactItem>
                 <artifactItem>
-                  <groupId>com.github.vzakharchenko</groupId>
+                  <groupId>${project.groupId}</groupId>
                   <artifactId>proxy-radius-plugin</artifactId>
                   <version>${keycloak-plugin.version}</version>
                   <outputDirectory>target/artifacts/radius-proxy-plugin</outputDirectory>
-                </artifactItem>
-                <artifactItem>
-                  <groupId>com.github.vzakharchenko</groupId>
-                  <artifactId>radius-theme</artifactId>
-                  <version>${keycloak-plugin.version}</version>
-                  <type>zip</type>
-                  <outputDirectory>target/artifacts/theme</outputDirectory>
                 </artifactItem>
               </artifactItems>
             </configuration>

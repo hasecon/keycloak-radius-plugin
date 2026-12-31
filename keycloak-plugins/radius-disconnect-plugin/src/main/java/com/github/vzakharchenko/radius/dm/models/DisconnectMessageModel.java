@@ -33,8 +33,8 @@ public class DisconnectMessageModel {
     @Column(name = "REMOTE_ADDRESS")
     private String address;
 
-    @Column(name = "SECRET")
-    private String secret;
+    @Column(name = "NAS_CLIENT")
+    private String nasClient;
 
     @Column(name = "USER_NAME")
     private String userName;
@@ -172,12 +172,16 @@ public class DisconnectMessageModel {
         this.keycloakSessionId = keycloakSessionId;
     }
 
-    public String getSecret() {
-        return secret;
+    /**
+     * @return the name of the RADIUS client in radius.config that reported the session; null
+     * for a session recorded before 2.0
+     */
+    public String getNasClient() {
+        return nasClient;
     }
 
-    public void setSecret(String secret) {
-        this.secret = secret;
+    public void setNasClient(String nasClient) {
+        this.nasClient = nasClient;
     }
 
     public String getRadiusSessionId() {

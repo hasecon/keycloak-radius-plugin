@@ -1,0 +1,8 @@
+# Users the upstream server knows. Anybody else gets Access-Reject from it.
+carol	Cleartext-Password := "carol-Password-1"
+	Reply-Message := "from upstream"
+
+# liam's role still names this server the way releases before 2.0 did, with address and
+# secret. Keycloak must refuse him without asking here. If it did forward his request, this
+# entry would let him in and ProxyIT would notice.
+liam	Cleartext-Password := "liam-Password-1"

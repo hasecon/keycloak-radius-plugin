@@ -1,15 +1,19 @@
 package com.github.vzakharchenko.radius.test;
 
+import javax.crypto.spec.SecretKeySpec;
+import org.keycloak.crypto.Algorithm;
+import org.keycloak.crypto.KeyUse;
+import org.keycloak.crypto.KeyWrapper;
 import com.github.vzakharchenko.radius.RadiusHelper;
 import com.github.vzakharchenko.radius.client.RadiusLoginProtocolFactory;
-import com.github.vzakharchenko.radius.coa.IRadiusCoAClient;
-import com.github.vzakharchenko.radius.coa.RadiusCoAClientHelper;
 import com.github.vzakharchenko.radius.configuration.IRadiusConfiguration;
 import com.github.vzakharchenko.radius.configuration.RadiusConfigHelper;
 import com.github.vzakharchenko.radius.password.RadiusCredentialModel;
+import com.github.vzakharchenko.radius.providers.IRadiusProxyProvider;
 import com.github.vzakharchenko.radius.providers.IRadiusServiceProvider;
 import com.github.vzakharchenko.radius.radius.dictionary.DictionaryLoader;
 import com.github.vzakharchenko.radius.radius.handlers.protocols.AuthProtocol;
+import com.github.vzakharchenko.radius.radius.handlers.protocols.ProtocolType;
 import com.github.vzakharchenko.radius.radius.handlers.protocols.AuthProtocolFactory;
 import com.github.vzakharchenko.radius.radius.handlers.protocols.RadiusAuthProtocolFactory;
 import com.github.vzakharchenko.radius.radius.handlers.session.AccountingSessionManager;
@@ -123,8 +127,6 @@ public abstract class AbstractRadiusTest {
     protected IRadiusUserInfoGetter radiusUserInfoGetter;
     @Mock
     protected IRadiusUserInfo radiusUserInfo;
-    @Mock
-    protected IRadiusCoAClient radiusCoAClient;
     protected EventBuilder eventBuilder;
     protected AccessToken accessToken;
     protected AuthorizationProvider authorizationProvider;
@@ -153,11 +155,8 @@ public abstract class AbstractRadiusTest {
             RadiusConfigHelper.setConfiguration(configuration);
             RadiusAuthProtocolFactory.setInstance(radiusAuthProtocolFactory);
             RadiusHelper.setRealmAttributes(Collections.singletonList(REALM_RADIUS));
-            RadiusHelper.getServiceMap0().clear();
-            RadiusHelper.getServiceMap0().put("sName", new ArrayList<>(Collections
-                    .singletonList(radiusServiceProvider)));
+            RadiusHelper.setServiceMap(Map.of("sName", List.of(radiusServiceProvider)));
             KeycloakSessionUtils.context(session, radiusUserInfoGetter);
-            RadiusCoAClientHelper.setRadiusCoAClient(radiusCoAClient);
             DictionaryLoader.getInstance().setWritableDictionary(realDictionary);
 
         } catch (Exception e) {
@@ -191,7 +190,6 @@ public abstract class AbstractRadiusTest {
         reset(query);
         reset(radiusUserInfo);
         reset(radiusUserInfoBuilder);
-        reset(radiusCoAClient);
         reset(radiusUserInfoGetter);
         reset(policyEvaluator);
         reset(resourceServerStore);
@@ -245,6 +243,12 @@ public abstract class AbstractRadiusTest {
         when(session.getProvider(any(), anyString())).thenAnswer(providerAnswer);
         when(session.getAllProviders(any())).thenAnswer(providerAnswers);
         when(session.getTransactionManager()).thenReturn(keycloakTransactionManager);
+        KeyManager keyManager = mock(KeyManager.class);
+        KeyWrapper realmHmacKey = new KeyWrapper();
+        realmHmacKey.setSecretKey(new SecretKeySpec(new byte[64], "HmacSHA512"));
+        when(session.keys()).thenReturn(keyManager);
+        when(keyManager.getActiveKey(any(), eq(KeyUse.SIG), eq(Algorithm.HS512)))
+                .thenReturn(realmHmacKey);
         when(session.getContext()).thenReturn(keycloakContext);
         when(session.roles()).thenReturn(roleProvider);
         when(session.clients()).thenReturn(clientProvider);
@@ -253,7 +257,6 @@ public abstract class AbstractRadiusTest {
         when(keycloakContext.getConnection()).thenReturn(clientConnection);
         when(keycloakContext.getClient()).thenReturn(clientModel);
         when(keycloakContext.getUri()).thenReturn(keycloakUriInfo);
-        when(keycloakContext.getRequestHeaders()).thenReturn(httpHeaders);
         when(radiusUserInfo.getActivePassword()).thenReturn("secret");
         when(radiusUserInfo.getClientConnection()).thenReturn(clientConnection);
         when(radiusUserInfo.getUserModel()).thenReturn(userModel);
@@ -273,6 +276,9 @@ public abstract class AbstractRadiusTest {
         when(keycloakTransactionManager.isActive()).thenReturn(true);
         when(keycloakTransactionManager.getRollbackOnly()).thenReturn(false);
         when(session.getKeycloakSessionFactory()).thenReturn(keycloakSessionFactory);
+        // like a proxy provider without an upstream server: there is no call to make
+        when(session.getProvider(IRadiusProxyProvider.class)
+                .prepare(any(), any())).thenReturn(null);
         userSessionProvider = session.getProvider(UserSessionProvider.class);
         assertNotNull(userSessionProvider);
         when(session.sessions()).thenReturn(userSessionProvider);
@@ -280,6 +286,8 @@ public abstract class AbstractRadiusTest {
         when(clientModel.getRealm()).thenReturn(realmModel);
         when(clientModel.getClientId()).thenReturn(CLIENT_ID);
         when(clientModel.getId()).thenReturn(CLIENT_ID);
+        when(realmModel.getClientById(CLIENT_ID)).thenReturn(clientModel);
+        when(userModel.getId()).thenReturn(USER);
         when(clientModel.getProtocol()).thenReturn(RadiusLoginProtocolFactory.RADIUS_PROTOCOL);
         when(clientModel.isEnabled()).thenReturn(true);
         when(realmProvider.getRealm(REALM_RADIUS_ID)).thenReturn(realmModel);
@@ -291,6 +299,8 @@ public abstract class AbstractRadiusTest {
         when(realmModel.getName()).thenReturn(REALM_RADIUS_NAME);
         when(realmModel.getId()).thenReturn(REALM_RADIUS_ID);
         when(realmModel.isEventsEnabled()).thenReturn(false);
+        when(realmModel.isEnabled()).thenReturn(true);
+        when(realmModel.isBruteForceProtected()).thenReturn(true);
         when(realmModel.getAttributes()).thenReturn(new HashMap<>());
         when(realmModel.getClientsStream()).thenAnswer(i -> Stream.of(clientModel));
         when(session.users()).thenReturn(userProvider);
@@ -327,8 +337,6 @@ public abstract class AbstractRadiusTest {
         when(userSessionProvider
                 .createClientSession(realmModel, clientModel, userSessionModel))
                 .thenReturn(authenticatedClientSessionModel);
-        when(userSessionProvider.getUserSessionsStream(realmModel, clientModel))
-                .thenAnswer(i -> Stream.of(userSessionModel));
         when(userSessionModel.getNote(RADIUS_SESSION_EXPIRATION))
                 .thenReturn(String.valueOf(Integer.MAX_VALUE));
         when(userSessionModel.getNote(RADIUS_SESSION_PASSWORD))
@@ -353,6 +361,8 @@ public abstract class AbstractRadiusTest {
         when(authProtocol.getRealm()).thenReturn(realmModel);
         when(authProtocol.verifyPassword(any())).thenReturn(true);
         when(authProtocol.isValid(any())).thenReturn(true);
+        when(authProtocol.getType()).thenReturn(ProtocolType.PAP);
+        when(authProtocol.consumeOtp()).thenReturn(true);
         JpaConnectionProvider jpaConnectionProvider = session
                 .getProvider(JpaConnectionProvider.class);
         when(jpaConnectionProvider.getEntityManager())
@@ -388,7 +398,7 @@ public abstract class AbstractRadiusTest {
 
     @BeforeClass
     public void beforeRadiusTest() {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
     }
 
     void initDictionary() {

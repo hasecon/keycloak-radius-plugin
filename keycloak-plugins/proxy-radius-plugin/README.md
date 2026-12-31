@@ -1,29 +1,42 @@
-#  Proxy Radius Plugin for Keycloak
-- call upper-level radius server
+# RADIUS proxy plugin
 
-## Create Link to Upper-Level Radius Server
-You can add link in 2 way:
-- using Role with attributes
-- using Group with attributes
+Asks an upstream RADIUS server as well. The request is first decided by Keycloak; only when
+Keycloak accepts it, it is forwarded. **The answer is Access-Accept only if both accept.** An
+upstream that rejects, does not answer in time or answers without a valid
+Message-Authenticator gives Access-Reject. Accounting requests are forwarded to the same
+upstream.
 
-## Proxy Attributes
-- **AccessRequestAddress** -  Authentication Address
-- **AccessRequestPort** - Authentication port (1812)
-- **AccessRequestSecret** - Upper-Level Radius shared secret
+## Configuration
 
-- **AccountingRequestAddress** -  Accounting Address
-- **AccountingRequestPort** - Accounting port (1813)
-- **AccountingRequestSecret** - Upper-Level Radius shared secret
+Upstream servers are defined in [`radius.config`](../../README.md#configuration), where
+their secrets are not visible to realm administrators:
 
-### Create Role with upper-Level Radius Server
-1. add Role ![addRole1](../../docs/addRole1.png)
-2. add attributes to created Role ![addAttributes](../../docs/addAttributes.png)
-3. mark role as default
-![defaultRole](../../docs/defaultRole.png)
-or assign role to user  
-![assignRoleToUser](../../docs/assignRoleToUser.png)
+```json
+"upstreams": [
+  {
+    "name": "campus",
+    "address": "192.0.2.50",
+    "sharedSecret": "<output of: openssl rand -base64 24>"
+  }
+]
+```
 
-### Create Group with upper-Level Radius Server
-1. create ![create Group](../../docs/create%20Group.png)
-2. add attributes ![proxygroupAttributes](../../docs/proxygroupAttributes.png)
-3. assign group to user or create default group
+| Setting | Default | |
+|---|---|---|
+| `name` | required | referenced from Keycloak |
+| `address` | required | a literal IP address (no host names) |
+| `authPort`, `accountingPort` | 1812, 1813 | |
+| `sharedSecret` | required | same rules as for a client: at least 16 characters, no defaults |
+| `requireMessageAuthenticator` | `true` | reject replies without a valid Message-Authenticator |
+
+## Choosing the upstream
+
+Set the attribute `RadiusProxyUpstream = <name>` on a role or a group. Users with that role
+or in that group (or one of its subgroups) are also checked by that upstream.
+
+![addAttributes](../../docs/addAttributes.png)
+
+The 1.x attributes `AccessRequestAddress`, `AccessRequestPort`, `AccessRequestSecret`,
+`AccountingRequestAddress`, `AccountingRequestPort` and `AccountingRequestSecret` are no
+longer used. If one of them is still present the login is rejected and the log says which
+upstream to define, so that removing the proxy by accident cannot turn into an accept.

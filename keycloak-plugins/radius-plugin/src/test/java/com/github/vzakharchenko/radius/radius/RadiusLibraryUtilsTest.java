@@ -109,7 +109,23 @@ public class RadiusLibraryUtilsTest extends AbstractRadiusTest {
         when(clientModel.getSecret()).thenReturn("test");
         when(clientModel.getClientAuthenticatorType())
                 .thenReturn(ClientIdAndSecretAuthenticator.PROVIDER_ID);
+        when(clientModel.getAttribute(RadiusLibraryUtils.SERVICE_ACCOUNT_PASSWORD))
+                .thenReturn("true");
         assertEquals(RadiusLibraryUtils
                 .getServiceAccountPassword(userModel, realmModel), "test");
+    }
+
+    /** H9: a client secret is a RADIUS password only for a client that asked for it. */
+    @Test
+    public void clientSecretIsNoRadiusPasswordUnlessTheClientOptsIn() {
+        when(userModel.getServiceAccountClientLink()).thenReturn(CLIENT_ID);
+        when(realmModel.getClientById(CLIENT_ID)).thenReturn(clientModel);
+        when(clientModel.getSecret()).thenReturn("test");
+        when(clientModel.getClientAuthenticatorType())
+                .thenReturn(ClientIdAndSecretAuthenticator.PROVIDER_ID);
+        assertNull(RadiusLibraryUtils.getServiceAccountPassword(userModel, realmModel));
+        when(clientModel.getAttribute(RadiusLibraryUtils.SERVICE_ACCOUNT_PASSWORD))
+                .thenReturn("false");
+        assertNull(RadiusLibraryUtils.getServiceAccountPassword(userModel, realmModel));
     }
 }

@@ -1,5 +1,12 @@
 package com.github.vzakharchenko.radius.radius.handlers.session;
 
+import java.util.List;
+import org.tinyradius.attribute.Attributes;
+import org.keycloak.models.UserModel;
+import org.keycloak.common.util.Time;
+import com.github.vzakharchenko.radius.test.ModelBuilder;
+import com.github.vzakharchenko.radius.models.CidrRange;
+import com.github.vzakharchenko.radius.models.NasClient;
 import com.github.vzakharchenko.radius.test.AbstractRadiusTest;
 import org.keycloak.models.UserSessionModel;
 import org.keycloak.models.UserSessionProvider;
@@ -10,6 +17,10 @@ import org.tinyradius.util.RadiusEndpoint;
 
 import java.net.InetSocketAddress;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static com.github.vzakharchenko.radius.radius.handlers.session.AccountingSessionManager.ACCT_SESSION_ID;
 import static com.github.vzakharchenko.radius.radius.handlers.session.AccountingSessionManager.ACCT_STATUS_TYPE;
 import static org.mockito.Mockito.never;
@@ -29,7 +40,69 @@ public class AccountingSessionManagerTest extends AbstractRadiusTest {
         request.addAttribute("User-Name", userModel.getUsername());
         radiusEndpoint = new RadiusEndpoint(new InetSocketAddress(0), "test");
         accountingSessionManager = new AccountingSessionManager(request, session, radiusEndpoint);
+        device(ModelBuilder.ipClient());
+    }
 
+    private void device(NasClient client) {
+        when(session.getAttribute("RADIUS_NAS_CLIENT", NasClient.class)).thenReturn(client);
+    }
+
+    /** The Class attribute a device got in the Access-Accept and sends back. */
+    private void addProof(UserModel user, long issuedAt) {
+        request.addAttribute(Attributes.createAttribute(realDictionary, -1, 25,
+                AcceptProof.issue(session, realmModel, user, issuedAt)));
+    }
+
+    private void startNewSession() {
+        request.addAttribute(ACCT_SESSION_ID, "new Session");
+        request.addAttribute(ACCT_STATUS_TYPE, "Start");
+        this.accountingSessionManager.init().updateContext().manageSession();
+    }
+
+    private void verifyNoSessionCreated() {
+        verify(userSessionProvider, never()).createUserSession(any(), any(), any(), any(),
+                any(), any(), anyBoolean(), any(), any(), any());
+    }
+
+    @Test
+    public void startWithoutProofOfALoginCreatesNoSession() {
+        startNewSession();
+        verifyNoSessionCreated();
+    }
+
+    @Test
+    public void startWithTheProofOfAnotherUserCreatesNoSession() {
+        UserModel other = mock(UserModel.class);
+        when(other.getId()).thenReturn("another-user");
+        addProof(other, Time.currentTimeSeconds());
+        startNewSession();
+        verifyNoSessionCreated();
+    }
+
+    @Test
+    public void startWithAnOldProofCreatesNoSession() {
+        addProof(userModel, Time.currentTimeSeconds() - AcceptProof.VALIDITY.toSeconds() - 1);
+        startNewSession();
+        verifyNoSessionCreated();
+    }
+
+    @Test
+    public void startWithTheProofGivenToAnotherDeviceCreatesNoSession() {
+        addProof(userModel, Time.currentTimeSeconds());
+        device(ModelBuilder.anyClient("another-device-Secret-0123"));
+        startNewSession();
+        verifyNoSessionCreated();
+    }
+
+    @Test
+    public void deviceThatMayAccountWithoutLoginNeedsNoProof() {
+        device(NasClient.builder("legacy-device")
+                .addresses(List.of(CidrRange.parse("192.0.2.9")))
+                .secret("legacy-device-Secret-0123").accountingRequiresLogin(false).build());
+        startNewSession();
+        verify(userSessionProvider).createUserSession(null, realmModel, userModel, "USER",
+                "0.0.0.0", "radius", false, null, null,
+                UserSessionModel.SessionPersistenceState.PERSISTENT);
     }
 
     @Test
@@ -45,9 +118,8 @@ public class AccountingSessionManagerTest extends AbstractRadiusTest {
 
     @Test
     public void testManageSessionCreate() {
-        request.addAttribute(ACCT_SESSION_ID, "new Session");
-        request.addAttribute(ACCT_STATUS_TYPE, "Start");
-        this.accountingSessionManager.init().updateContext().manageSession();
+        addProof(userModel, Time.currentTimeSeconds());
+        startNewSession();
         UserSessionProvider userSessionProvider1 = verify(userSessionProvider);
         userSessionProvider1.createUserSession(null, realmModel, userModel, "USER", "0.0.0.0",
                 "radius", false, null, null, UserSessionModel.SessionPersistenceState.PERSISTENT);

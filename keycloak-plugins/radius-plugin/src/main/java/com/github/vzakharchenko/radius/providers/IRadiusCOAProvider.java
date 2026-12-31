@@ -8,5 +8,12 @@ public interface IRadiusCOAProvider extends Provider {
     void initSession(AccountingRequest accountingRequest,
                      KeycloakSession session, String sessionId);
 
-    void logout(AccountingRequest accountingRequest, KeycloakSession session);
+    /**
+     * Handles an accounting record of a RADIUS session that has no Keycloak session (any more).
+     * Called inside the transaction of the request.
+     *
+     * @return what remains to be done once that transaction has ended, such as telling the
+     * device to disconnect, or null. It must not block the caller for long.
+     */
+    Runnable logout(AccountingRequest accountingRequest, KeycloakSession session);
 }

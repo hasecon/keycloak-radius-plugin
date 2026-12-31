@@ -48,6 +48,11 @@ public final class KeycloakSessionUtils {
                                           String sessionId,
                                           String realmId) {
         RealmModel realm = session.realms().getRealm(realmId);
+        if (realm == null) {
+            return false;
+        }
+        // Keycloak refuses to load the user of a session while no realm is bound
+        session.getContext().setRealm(realm);
         UserSessionModel userSession = session.sessions().getUserSession(realm, sessionId);
         return userSession != null;
     }

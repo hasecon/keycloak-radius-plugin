@@ -38,7 +38,8 @@ public class RadiusLoginProtocolFactory implements LoginProtocolFactory {
     }
 
     @Override
-    public void createDefaultClientScopes(RealmModel newRealm, boolean addScopesToExistingClients) {
+    public void createDefaultClientScopes(KeycloakSession session, RealmModel newRealm,
+                                          boolean addScopesToExistingClients) {
 
     }
 

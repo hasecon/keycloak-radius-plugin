@@ -1,9 +1,11 @@
 package com.github.vzakharchenko.radius.radius.handlers.protocols;
 
+import com.github.vzakharchenko.radius.RadiusHelper;
 import com.github.vzakharchenko.radius.radius.handlers.session.KeycloakSessionUtils;
 import com.github.vzakharchenko.radius.radius.handlers.session.PasswordData;
 import com.github.vzakharchenko.radius.radius.holder.IRadiusUserInfoGetter;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Strings;
 import org.keycloak.credential.CredentialInput;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.SubjectCredentialManager;
@@ -56,7 +58,7 @@ public class PAPProtocol extends AbstractAuthProtocol {
         if (StringUtils.isEmpty(userPasswordWithOtp)) {
             return false;
         }
-        String userPassword = StringUtils.removeEnd(userPasswordWithOtp, validOtpTokenCode);
+        String userPassword = Strings.CS.removeEnd(userPasswordWithOtp, validOtpTokenCode);
         if (userPasswordWithOtp.equals(userPassword)) {
             return false; // -> fail for this password, wrong OTP token code
         } else if (supportOtpWithoutPassword() && userPassword.isEmpty()) {
@@ -94,7 +96,7 @@ public class PAPProtocol extends AbstractAuthProtocol {
         if (StringUtils.isEmpty(userPassword)) {
             return false;
         }
-        return userPassword.equals(password);
+        return RadiusHelper.constantTimeEquals(password, userPassword);
     }
 
     @Override
@@ -116,12 +118,12 @@ public class PAPProtocol extends AbstractAuthProtocol {
 
 
     @Override
-    public boolean verifyPasswordWithoutOtp() {
+    protected boolean verifyPasswordWithoutOtp() {
         return verifyPapPassword(accessRequest.getUserPassword());
     }
 
     @Override
-    public boolean verifyPasswordOtp() {
+    protected boolean verifyPasswordOtp() {
         if (supportOtpWithoutPassword()) {
             // triggers OtpWithoutPassword branch in AbstractAuthProtocol.verifyPasswordWithOtp()
             return super.verifyPasswordOtp();

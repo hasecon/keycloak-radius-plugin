@@ -1,17 +1,12 @@
-<project name="web_service_shell_sample.config" default="build_project" basedir="."
-         xmlns:if="ant:if"
-         xmlns:unless="ant:unless" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-         xsi:schemaLocation="ant:unless ">
+<project name="keycloak-radius-distribution" default="build_project" basedir=".">
 
     <!-- directory settings -->
     <property name="BUILD_DIR" value="target"/>
     <property name="CACHE_DIR" value="cache"/>
     <property name="KEYCLOAK_VERSION" value="0.0.0"/>
-    <property name="PRODUCTION" value="false"/>
     <property name="KEYCLOAK_URL"
               value="https://github.com/keycloak/keycloak/releases/download/${KEYCLOAK_VERSION}/keycloak-${KEYCLOAK_VERSION}.zip"/>
     <property name="KEYCLOAK_PATH" value="${BUILD_DIR}/keycloak"/>
-    <property name="KEYCLOAK_SOURCE" value="${BUILD_DIR}/keycloak-distribution-${KEYCLOAK_VERSION}.zip"/>
     <property name="KEYCLOAK_SOURCE_LOCAL" value="keycloak-distribution-${KEYCLOAK_VERSION}.zip"/>
     <property name="KEYCLOAK_DESTINATION" value="${KEYCLOAK_PATH}/keycloak-${KEYCLOAK_VERSION}"/>
 
@@ -50,22 +45,20 @@
     <!-- compile -->
     <target name="build_project">
 
-        <condition property="prod">
-            <istrue value="${PRODUCTION}"/>
-        </condition>
-
-        <get if:set="prod" description="download keycloak ${KEYCLOAK_URL}"
+        <!--
+          Uses keycloak-distribution-<version>.zip next to the POM (fetched by init.sh) and
+          downloads it when it is missing. Ant's own unzip is used so no external tool is needed;
+          it does not keep file modes, hence the chmod.
+        -->
+        <get description="download keycloak ${KEYCLOAK_URL}"
              src="${KEYCLOAK_URL}"
-             dest="${KEYCLOAK_SOURCE}">
-        </get>
+             dest="${KEYCLOAK_SOURCE_LOCAL}"
+             skipexisting="true"/>
 
-        <exec if:set="prod" executable="unzip">
-            <arg line="-o -q ${KEYCLOAK_SOURCE} -d ${KEYCLOAK_PATH}"/>
-        </exec>
-
-        <exec executable="unzip" unless:set="prod">
-            <arg line="-o -q ${KEYCLOAK_SOURCE_LOCAL} -d ${KEYCLOAK_PATH}"/>
-        </exec>
+        <unzip src="${KEYCLOAK_SOURCE_LOCAL}" dest="${KEYCLOAK_PATH}" overwrite="true"/>
+        <chmod perm="755">
+            <fileset dir="${KEYCLOAK_DESTINATION}/bin" includes="*.sh"/>
+        </chmod>
 
         <copy todir="${KEYCLOAK_DESTINATION}">
             <fileset dir="build/ext" />

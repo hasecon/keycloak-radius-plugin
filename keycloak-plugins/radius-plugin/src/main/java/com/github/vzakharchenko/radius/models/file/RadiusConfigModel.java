@@ -1,6 +1,7 @@
 package com.github.vzakharchenko.radius.models.file;
 
 
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
@@ -17,7 +18,11 @@ public class RadiusConfigModel {
     private Set<String> otpWithoutPassword = Collections.emptySet();
     private String externalDictionary;
     private List<RadiusAccessModel> radiusIpAccess;
+    private List<RadiusClientModel> clients = Collections.emptyList();
+    private boolean allowAnyClient;
+    private List<RadiusUpstreamModel> upstreams = Collections.emptyList();
     private boolean useUdpRadius;
+    private String credentialEncryptionKey;
 
     public String getSharedSecret() {
         return sharedSecret;
@@ -49,6 +54,30 @@ public class RadiusConfigModel {
 
     public void setRadiusIpAccess(List<RadiusAccessModel> radiusIpAccess) {
         this.radiusIpAccess = radiusIpAccess;
+    }
+
+    public List<RadiusClientModel> getClients() {
+        return clients;
+    }
+
+    public void setClients(Collection<RadiusClientModel> clients) {
+        this.clients = clients != null ? List.copyOf(clients) : Collections.emptyList();
+    }
+
+    public List<RadiusUpstreamModel> getUpstreams() {
+        return upstreams;
+    }
+
+    public void setUpstreams(Collection<RadiusUpstreamModel> upstreams) {
+        this.upstreams = upstreams != null ? List.copyOf(upstreams) : Collections.emptyList();
+    }
+
+    public boolean isAllowAnyClient() {
+        return allowAnyClient;
+    }
+
+    public void setAllowAnyClient(boolean allowAnyClient) {
+        this.allowAnyClient = allowAnyClient;
     }
 
     public boolean isUseUdpRadius() {
@@ -108,5 +137,13 @@ public class RadiusConfigModel {
 
     public void setExternalDictionary(String externalDictionary) {
         this.externalDictionary = externalDictionary;
+    }
+
+    public String getCredentialEncryptionKey() {
+        return credentialEncryptionKey;
+    }
+
+    public void setCredentialEncryptionKey(String credentialEncryptionKey) {
+        this.credentialEncryptionKey = credentialEncryptionKey;
     }
 }
