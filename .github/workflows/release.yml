@@ -2,6 +2,9 @@
 # v2.0.0-26.8.4. The tag must match the versions in pom.xml. The job tests the commit,
 # publishes the JARs with an SBOM and a build attestation as a GitHub release, and pushes
 # a signed image to ghcr.io. No long-lived secret is used: signing is keyless (OIDC).
+#
+# A plugin version with a suffix, for example v2.0.0-rc1-26.8.4, is a pre-release: the
+# GitHub release is marked as one and the image does not get the tag "latest".
 name: Release
 
 on:
@@ -23,6 +26,7 @@ jobs:
       attestations: write
     outputs:
       version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,6 +43,11 @@ jobs:
         run: |
           scripts/check-versions.sh --release "$TAG"
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          # the tag is v<plugin>-<keycloak>: a plugin version with a suffix has a third part
+          case "${TAG#v}" in
+            *-*-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
+          esac
       - name: Build, static analysis, unit and integration tests
         run: ./mvnw --batch-mode --no-transfer-progress -Pit clean install
       - name: Software bill of materials (CycloneDX)
@@ -69,7 +78,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" dist/* --verify-tag --generate-notes --title "$TAG"
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: >
+          gh release create "$TAG" dist/* --verify-tag --generate-notes --title "$TAG"
+          --prerelease="$PRERELEASE"
 
   image:
     name: Signed image on ghcr.io
@@ -98,9 +110,11 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.IMAGE }}
+          # "latest" only where it is named below, never by itself
+          flavor: latest=false
           tags: |
             type=raw,value=${{ needs.artifacts.outputs.version }}
-            type=raw,value=latest
+            type=raw,value=latest,enable=${{ needs.artifacts.outputs.prerelease != 'true' }}
       - id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
