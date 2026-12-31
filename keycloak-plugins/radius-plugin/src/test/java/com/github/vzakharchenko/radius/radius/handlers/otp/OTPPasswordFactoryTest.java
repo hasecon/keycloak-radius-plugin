@@ -120,9 +120,15 @@ public class OTPPasswordFactoryTest extends AbstractRadiusTest {
         return provider;
     }
 
+    /**
+     * A code of this moment. The codes of a request are worked out once and kept in the
+     * session; the mocked session is told to keep them too. Otherwise the test works them out
+     * again a little later, and fails whenever a new period (one second here) has started.
+     */
     private String currentCode() {
-        return otpPasswordFactory.getOTPs(session).getOtpHolderMap().get(CRED_ID)
-                .getPasswords().getFirst();
+        OtpPasswordInfo codes = otpPasswordFactory.getOTPs(session);
+        when(session.getAttribute(REQUEST_CODES, OtpPasswordInfo.class)).thenReturn(codes);
+        return codes.getOtpHolderMap().get(CRED_ID).getPasswords().getFirst();
     }
 
     /** H5: Keycloak gets to use up the code, so a TOTP code works once and HOTP moves on. */

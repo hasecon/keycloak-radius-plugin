@@ -75,18 +75,18 @@ public class TotpPasswordTest {
         OTPCredentialData data = new OTPCredentialData(TOTP, 6, 0, PERIOD,
                 HmacOTP.HMAC_SHA1, null);
         TimeBasedOTP validator = new TimeBasedOTP(HmacOTP.HMAC_SHA1, 6, PERIOD, 1);
+        byte[] secret = SECRET.getBytes(StandardCharsets.UTF_8);
         List<String> expected;
         List<String> codes;
+        boolean accepted;
         int attempts = 0;
-        do { // repeated once when a new period started between the two calculations
+        do { // repeated once when a new period started between the calculations
             expected = List.of(codeOfAClock(-PERIOD), codeOfAClock(0), codeOfAClock(PERIOD));
-            codes = totpPassword.getTOTPs(validator, data,
-                    SECRET.getBytes(StandardCharsets.UTF_8), 1);
-        } while (!expected.equals(codes) && ++attempts < 2);
+            codes = totpPassword.getTOTPs(validator, data, secret, 1);
+            accepted = codes.stream().allMatch(code -> validator.validateTOTP(code, secret));
+        } while (!(expected.equals(codes) && accepted) && ++attempts < 2);
         assertEquals(codes, expected);
-        for (String code : codes) {
-            assertTrue(validator.validateTOTP(code, SECRET.getBytes(StandardCharsets.UTF_8)));
-        }
+        assertTrue(accepted, "Keycloak accepts each of the codes");
     }
 
     @Test
