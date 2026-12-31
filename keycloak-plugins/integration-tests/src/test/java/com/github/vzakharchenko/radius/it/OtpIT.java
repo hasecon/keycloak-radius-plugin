@@ -68,6 +68,26 @@ public class OtpIT extends AbstractRadiusIT {
         }
     }
 
+    /**
+     * The RADIUS client of a realm can do without OTP: its attribute radius.OTP. Version 1.x
+     * had a switch for it in its admin theme; the attribute is what the switch set.
+     */
+    @Test
+    public void clientWithOtpSwitchedOffAsksForNoCode() {
+        env().admin().setClientAttribute(REALM, "radius-nas", "radius.OTP", "false");
+        try {
+            assertEquals(login(TOTP_USER, ""), ACCESS_ACCEPT, "the password alone");
+        } finally {
+            env().admin().setClientAttribute(REALM, "radius-nas", "radius.OTP", "true");
+            unlock(TOTP_USER);
+        }
+        try {
+            assertEquals(login(TOTP_USER, ""), ACCESS_REJECT, "switched on again");
+        } finally {
+            unlock(TOTP_USER);
+        }
+    }
+
     @Test
     public void totpCodeWorksOnlyOnce() {
         waitForFreshPeriod();

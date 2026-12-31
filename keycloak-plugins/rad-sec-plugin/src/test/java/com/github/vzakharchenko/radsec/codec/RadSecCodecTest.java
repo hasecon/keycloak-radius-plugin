@@ -87,4 +87,19 @@ public class RadSecCodecTest extends AbstractRadiusTest {
         assertEquals(((AccessRequest) request.getRequest()).getUserPassword(),
                 "alice-Password-1");
     }
+
+    /** More than two blocks of 16 bytes: the library cannot read such a password. */
+    @Test
+    public void passwordOfThreeBlocksIsDecoded() throws Exception {
+        String password = "a-passphrase-that-needs-three-blocks-of-16-bytes";
+        AccessRequest sent = new AccessRequest(realDictionary, 8, null);
+        sent.setUserName("alice");
+        sent.setUserPassword(password);
+        channel.writeInbound(new PacketEncoder(realDictionary)
+                .toByteBuf(sent.encodeRequest(RadSecSettings.FIXED_SECRET)));
+        RequestCtx request = channel.readInbound();
+        assertNotNull(request, "the connection was closed instead");
+        assertEquals(((AccessRequest) request.getRequest()).getUserPassword(), password);
+        assertTrue(channel.isOpen());
+    }
 }
