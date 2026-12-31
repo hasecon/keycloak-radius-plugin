@@ -443,6 +443,7 @@ external review of 2.0 (the numbers are those of that review).
 | E17 | Unmaintained RADIUS library | Accepted risk R7 (same as L1) | see radius-conformity.md |
 | L3 | Vendor attributes wrapped twice when the proxy merged two Access-Accepts (found while testing E7) | Fixed | unit |
 | L4 | With `DEBUG` for `org.tinyradius` the library wrote every received packet to the log, each attribute raw on a line of its own: line breaks from a packet forged records, and the proof in `Class` and CHAP or MSCHAPv2 material were readable (found by the log check of the integration tests) | Fixed: the plugin decodes UDP packets itself and logs kind, identifier and peer only | `LogContentIT`, `ContainerLogCheck`, unit |
+| L5 | The UDP server looked its handlers up on network threads, in the session of the start that Keycloak was closing meanwhile: Keycloak could fail to start, now and then (seen once in the image smoke test) | Fixed: looked up by the starting thread | unit |
 
 Known limits of the evidence: the workflows have not yet run on GitHub; the database
 migration was tested on H2 only; there is no flood test against a running server; stored
