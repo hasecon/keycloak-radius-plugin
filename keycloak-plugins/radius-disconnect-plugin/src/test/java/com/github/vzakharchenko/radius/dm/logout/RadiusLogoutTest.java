@@ -6,6 +6,7 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.ArgumentMatchers.anyInt;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.Callable;
 import org.keycloak.cluster.ExecutionResult;
 import org.keycloak.cluster.ClusterProvider;
@@ -299,7 +300,9 @@ public class RadiusLogoutTest extends AbstractJPATest {
     public void sessionHasOneDisconnectRequestAtATime() throws InterruptedException {
         CountDownLatch started = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger sent = new AtomicInteger();
         doAnswer(i -> {
+            sent.incrementAndGet();
             started.countDown();
             release.await();
             return null;
@@ -309,12 +312,17 @@ public class RadiusLogoutTest extends AbstractJPATest {
             radiusLogout.logout(accounting("Interim-Update"), session).run();
         }
         assertTrue(started.await(5, TimeUnit.SECONDS));
+        assertEquals(sent.get(), 1, "five reports while the device has not answered");
         release.countDown();
-        verify(sender, timeout(2000)).execute(any());
 
-        onRecord(record());
-        radiusLogout.logout(accounting("Interim-Update"), session).run();
-        verify(sender, timeout(2000).times(2)).execute(any());
+        // the session is free a moment after the device answered: the next report that finds
+        // it free sends a request again
+        for (int i = 0; i < 500 && sent.get() < 2; i++) {
+            onRecord(record());
+            radiusLogout.logout(accounting("Interim-Update"), session).run();
+            Thread.sleep(10);
+        }
+        assertEquals(sent.get(), 2);
     }
 
     /**
