@@ -107,6 +107,12 @@ matter for the length of the queue (`QUEUE_LENGTH` and `MAX_WAIT_MILLIS` in
 the replies that came too late, the share of the handled requests whose reply reached a
 device that still waited, and the mean wait for a handler.
 
+When the wait for a handler is about as long as a device waits, a reply and the second copy
+of its request cross now and then. The server answers the copy from its cache, so the device
+gets the same reply twice; the driver counts those as `repeatedReplies`, and only when the
+second one equals the first byte for byte. Anything else that fits no request of the device
+fails the test.
+
 ### A soak run (`SoakWT`)
 
 An hour of the steady load, from 16 devices, to find what half a minute cannot show: memory,

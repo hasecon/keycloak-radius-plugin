@@ -56,6 +56,7 @@ public final class LoadDriver {
         private final LongAdder unanswered = new LongAdder();
         private final LongAdder notAuthentic = new LongAdder();
         private final LongAdder late = new LongAdder();
+        private final LongAdder repeated = new LongAdder();
         private final LongAdder resent = new LongAdder();
         private final LongAdder[] byAttempt = new LongAdder[MOST_ATTEMPTS];
         private final Queue<Long> latencies = new ConcurrentLinkedQueue<>();
@@ -90,7 +91,10 @@ public final class LoadDriver {
             return unanswered.sum();
         }
 
-        /** Replies whose authenticator or Message-Authenticator does not fit the request. */
+        /**
+         * Replies that fit no request of the device: the authenticator or Message-Authenticator
+         * is wrong, or it is a second, different reply to a request that was answered.
+         */
         public long notAuthentic() {
             return notAuthentic.sum();
         }
@@ -98,6 +102,15 @@ public final class LoadDriver {
         /** Replies to a login the device had given up: work nobody waited for. */
         public long late() {
             return late.sum();
+        }
+
+        /**
+         * Replies a device got a second time, byte for byte: it had sent the request again
+         * while the first reply was on its way, and the server answered the copy from its
+         * cache.
+         */
+        public long repeated() {
+            return repeated.sum();
         }
 
         /** Requests that were sent again because no reply came in time. */
@@ -158,6 +171,7 @@ public final class LoadDriver {
             numbers.put("unanswered", unanswered());
             numbers.put("resent", resent());
             numbers.put("lateReplies", late());
+            numbers.put("repeatedReplies", repeated());
             numbers.put("repliesNotAuthentic", notAuthentic());
             numbers.put("latencyMillisP50", round(latencyMillis(0.50)));
             numbers.put("latencyMillisP95", round(latencyMillis(0.95)));
@@ -172,7 +186,7 @@ public final class LoadDriver {
         }
     }
 
-    /** Requests a device gave up, kept to recognise a reply that still comes for one. */
+    /** Requests a device is done with, kept to recognise a reply that still comes for one. */
     private static final int REMEMBERED = 16;
     /** Replies after a later attempt than this are counted with it. */
     private static final int MOST_ATTEMPTS = 8;
@@ -204,11 +218,11 @@ public final class LoadDriver {
     }
 
     private void play(Device device, Plan plan, long end, Outcome outcome) {
-        Deque<byte[]> givenUp = new ArrayDeque<>();
+        Deque<Done> done = new ArrayDeque<>();
         try (DatagramSocket socket = new DatagramSocket()) {
             // at least one login, however short the plan
             do {
-                login(socket, device, plan, givenUp, outcome);
+                login(socket, device, plan, done, outcome);
                 Thread.sleep(plan.pause());
             } while (System.nanoTime() < end);
         } catch (IOException | RuntimeException e) {
@@ -218,37 +232,40 @@ public final class LoadDriver {
         }
     }
 
-    private void login(DatagramSocket socket, Device device, Plan plan, Deque<byte[]> givenUp,
+    private void login(DatagramSocket socket, Device device, Plan plan, Deque<Done> done,
                        Outcome outcome) throws IOException {
         RadiusTestPacket request = codec.papRequest(device.user(), device.password());
         byte[] wire = codec.encodeAccessRequest(request, MessageAuth.VALID);
         long started = System.nanoTime();
-        Reply reply = null;
+        Received received = null;
         int attempt = 0;
-        while (attempt < plan.attempts() && reply == null) {
+        while (attempt < plan.attempts() && received == null) {
             if (attempt > 0) {
                 outcome.resent.increment();
             }
             socket.send(new DatagramPacket(wire, wire.length, server));
-            reply = receive(socket, request, plan.timeout(), givenUp, outcome);
+            received = receive(socket, request, plan.timeout(), done, outcome);
             attempt++;
         }
-        if (reply == null) {
+        long nanos = System.nanoTime() - started;
+        done.addLast(new Done(request.authenticator(),
+                received == null ? null : received.datagram()));
+        if (done.size() > REMEMBERED) {
+            done.removeFirst();
+        }
+        if (received == null) {
             outcome.unanswered.increment();
-            givenUp.addLast(request.authenticator());
-            if (givenUp.size() > REMEMBERED) {
-                givenUp.removeFirst();
-            }
             return;
         }
-        outcome.latencies.add(System.nanoTime() - started);
+        outcome.latencies.add(nanos);
         outcome.byAttempt[Math.min(attempt, MOST_ATTEMPTS) - 1].increment();
-        count(device, reply, outcome);
+        count(device, received.reply(), outcome);
     }
 
     /** @return the authentic reply to the request, or null if none came in time */
-    private Reply receive(DatagramSocket socket, RadiusTestPacket request, Duration timeout,
-                          Deque<byte[]> givenUp, Outcome outcome) throws IOException {
+    private Received receive(DatagramSocket socket, RadiusTestPacket request,
+                             Duration timeout, Deque<Done> done, Outcome outcome)
+            throws IOException {
         long deadline = System.nanoTime() + timeout.toNanos();
         byte[] buffer = new byte[BUFFER];
         while (true) {
@@ -266,15 +283,39 @@ public final class LoadDriver {
             byte[] datagram = Arrays.copyOf(buffer, received.getLength());
             Reply reply = authentic(datagram, request.authenticator());
             if (reply != null && reply.packet().identifier() == request.identifier()) {
-                return reply;
+                return new Received(reply, datagram);
             }
-            // not the reply to this request: the late reply to one that was given up, or a fake
-            if (givenUp.stream().anyMatch(earlier -> authentic(datagram, earlier) != null)) {
+            stray(datagram, done, outcome);
+        }
+    }
+
+    /**
+     * Counts a reply that is not the reply to the request the device waits for: the late
+     * reply to a request it gave up, the reply it already has to a request it sent twice, or
+     * one that fits nothing.
+     */
+    private void stray(byte[] datagram, Deque<Done> done, Outcome outcome) {
+        for (Done earlier : done) {
+            if (authentic(datagram, earlier.authenticator()) == null) {
+                continue;
+            }
+            if (earlier.reply() == null) {
                 outcome.late.increment();
-            } else {
-                outcome.notAuthentic.increment();
+                return;
+            }
+            if (Arrays.equals(earlier.reply(), datagram)) {
+                outcome.repeated.increment();
+                return;
             }
         }
+        outcome.notAuthentic.increment();
+    }
+
+    /** A request a device is done with: given up, or answered with that datagram. */
+    private record Done(byte[] authenticator, byte[] reply) {
+    }
+
+    private record Received(Reply reply, byte[] datagram) {
     }
 
     /** @return the reply if it is authentic for a request with that authenticator */
