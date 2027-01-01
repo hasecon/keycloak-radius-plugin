@@ -116,6 +116,8 @@ public class SoakWT extends LoadTestBase {
         numbers.put("heapGrowthMb", Vitals.mebibytes(end.heapAfterGc() - start.heapAfterGc()));
         numbers.put("nettyPinnedGrowthMb",
                 Vitals.mebibytes(end.nettyPinned() - start.nettyPinned()));
+        numbers.put("nettyUnpooledGrowthMb",
+                Vitals.mebibytes(end.nettyUnpooled() - start.nettyUnpooled()));
         numbers.put("threadsAdded", end.threads() - start.threads());
         numbers.put("filesAdded", end.openFiles() - start.openFiles());
         numbers.put("lastThirdSlowerThanFirst", round(slowdown));
@@ -135,6 +137,9 @@ public class SoakWT extends LoadTestBase {
         assertTrue(end.nettyPinned() - start.nettyPinned() <= HEAP_GROWTH_MB * MEBIBYTE,
                 "buffers of Netty hold " + numbers.get("nettyPinnedGrowthMb") + " MiB more than "
                         + "after the warm-up, with no device at work");
+        assertTrue(end.nettyUnpooled() - start.nettyUnpooled() <= HEAP_GROWTH_MB * MEBIBYTE,
+                "Netty counts " + numbers.get("nettyUnpooledGrowthMb") + " MiB more of buffers "
+                        + "that were made and never released than after the warm-up");
         assertTrue(end.threads() <= start.threads() + MORE_THREADS, "the run left "
                 + numbers.get("threadsAdded") + " threads more than it began with");
         assertTrue(end.openFiles() <= start.openFiles() + MORE_FILES, "the run left "

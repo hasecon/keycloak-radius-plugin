@@ -55,6 +55,7 @@ public final class LoadEnvironment {
     public static final String SHARED_SECRET = "load-shared-secret-0123456789";
 
     private static final int MANAGEMENT_PORT = 9000;
+    private static final String NETTY_USED = "netty_allocator_memory_used";
     private static final String DATABASE = "keycloak";
     private static final String DATABASE_PASSWORD = "load-database-Password-1";
     private static final String DATABASE_ALIAS = "postgres";
@@ -299,22 +300,29 @@ public final class LoadEnvironment {
      * use. A number that keeps rising from one call to the next is a leak.
      *
      * @param heapAfterGc   bytes of the Java heap in use after a full collection
-     * @param nettyMemory   bytes the buffer allocators of Netty have taken from the system
+     * @param nettyPooled   bytes the pooled buffer allocators of Netty have taken from the
+     *                      system, to hand out again and again
      * @param nettyPinned   bytes of those that buffers hold right now
+     * @param nettyUnpooled bytes of buffers outside the pools that were made and not given
+     *                      back. Netty counts them down when a buffer is released, not when
+     *                      the collector frees it: code that never releases such buffers
+     *                      makes this number rise for ever, with no memory behind it
      * @param processMemory bytes of memory of all processes in the container, files not
      *                      counted: heap, buffers, stacks and the Java machine itself
      * @param threads       live threads of the Java machine
      * @param openFiles     open files and sockets of the Java machine
      */
-    public record Vitals(long heapAfterGc, long nettyMemory, long nettyPinned,
-                         long processMemory, int threads, int openFiles) {
+    public record Vitals(long heapAfterGc, long nettyPooled, long nettyPinned,
+                         long nettyUnpooled, long processMemory, int threads,
+                         int openFiles) {
 
         /** The numbers for the report, memory in MiB. */
         public Map<String, Object> numbers() {
             Map<String, Object> numbers = new LinkedHashMap<>();
             numbers.put("heapAfterGcMb", mebibytes(heapAfterGc));
-            numbers.put("nettyMemoryMb", mebibytes(nettyMemory));
+            numbers.put("nettyPooledMb", mebibytes(nettyPooled));
             numbers.put("nettyPinnedMb", mebibytes(nettyPinned));
+            numbers.put("nettyUnpooledMb", mebibytes(nettyUnpooled));
             numbers.put("processMemoryMb", mebibytes(processMemory));
             numbers.put("threads", threads);
             numbers.put("openFiles", openFiles);
@@ -337,8 +345,9 @@ public final class LoadEnvironment {
         Matcher anonymous = ANONYMOUS_MEMORY.matcher(
                 exec(keycloak, "cat", "/sys/fs/cgroup/memory.stat"));
         return new Vitals((long) now.sum(HEAP, "area=\"heap\""),
-                (long) now.sum("netty_allocator_memory_used"),
+                (long) now.sum(NETTY_USED, "allocator_type=\"PooledByteBufAllocator\""),
                 (long) now.sum("netty_allocator_memory_pinned"),
+                (long) now.sum(NETTY_USED, "allocator_type=\"UnpooledByteBufAllocator\""),
                 anonymous.find() ? Long.parseLong(anonymous.group(1)) : -1,
                 (int) now.sum("jvm_threads_live_threads"),
                 (int) now.sum("process_files_open_files"));

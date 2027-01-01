@@ -126,14 +126,22 @@ report has the whole series. What must hold:
 |---|---|
 | Every part | as in the steady scenario: every login answered, correctly and authentically; nothing dropped or refused; Keycloak reachable; never more requests waiting than there are devices |
 | Heap | after a collection it holds at most 64 MiB more at the end than after the warm-up of two minutes. With about 100,000 logins in the hour that finds a leak of some hundreds of bytes a login |
-| Buffers | the buffers of Netty that are in use with no device at work did not grow by more than that |
+| Buffers | the buffers of Netty that are in use with no device at work did not grow by more than that, and neither did its count of buffers outside the pools that were made and never released |
 | Threads and files | at most 32 threads and 64 open files more than after the warm-up |
 | Time to a reply | the median in the last third of the run is at most 3 times that of the first third, or under 100 ms |
 
 The limit on memory of the container (2 GiB) is kept by Docker: a Keycloak that outgrows it
-is stopped, and the run fails. A buffer of Netty that is never released is reported by Netty
-itself as an error, for a sample of the buffers, when the collector finds it; the check of
-the log at the end of the run fails on it.
+is stopped, and the run fails. A pooled or direct buffer of Netty that is never released is
+reported by Netty itself as an error, for a sample of the buffers, when the collector finds
+it; the check of the log at the end of the run fails on it.
+
+A heap buffer outside the pools is not reported: the collector frees it. But Netty counts it
+until it is released, so code that never releases such buffers makes
+`netty_allocator_memory_used` of the unpooled allocator rise for ever, with no memory behind
+it. The first run of an hour showed that: the RADIUS library left about 570 bytes a login on
+that count, 113 MiB in the hour, while heap and process memory stayed level. The plugin now
+writes packets itself (`PacketBytes`), and the report has the count apart
+(`nettyUnpooledMb`) from the memory of the pools (`nettyPooledMb`).
 
 ## The numbers
 
