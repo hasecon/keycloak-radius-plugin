@@ -11,12 +11,16 @@ public final class LogText {
 
     private static final char REPLACEMENT = '?';
 
+    /** What a decoder writes for bytes that were no text. */
+    private static final int NOT_TEXT = 0xFFFD;
+
     private LogText() {
     }
 
     /**
-     * @return the text with control, line-separator and formatting characters replaced by a
-     * question mark, cut off after {@value #MAX_LENGTH} characters
+     * @return the text with control, line-separator and formatting characters, and the marks
+     * of bytes that were no text, replaced by a question mark, cut off after
+     * {@value #MAX_LENGTH} characters
      */
     public static String safe(Object value) {
         if (value == null) {
@@ -25,7 +29,7 @@ public final class LogText {
         String text = value.toString();
         StringBuilder safe = new StringBuilder(Math.min(text.length(), MAX_LENGTH) + 3);
         text.codePoints().limit(MAX_LENGTH).forEach(codePoint -> {
-            if (isPrintable(codePoint)) {
+            if (codePoint != NOT_TEXT && isPrintable(codePoint)) {
                 safe.appendCodePoint(codePoint);
             } else {
                 safe.append(REPLACEMENT);

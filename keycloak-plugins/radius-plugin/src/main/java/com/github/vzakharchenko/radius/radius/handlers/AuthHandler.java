@@ -106,6 +106,9 @@ public class AuthHandler extends AbstractHandler<IRadiusAuthHandlerProvider>
     private Decision localDecision(ChannelHandlerContext ctx, AccessRequest request,
                                    KeycloakSession threadSession, InetSocketAddress address) {
         NasClientResolver.attach(ctx, address, threadSession);
+        if (NasClientResolver.usesEap(ctx, address, request)) {
+            return new Decision(reject(request), false);
+        }
         AuthProtocol authProtocol = RadiusAuthProtocolFactory
                 .getInstance().create(request, threadSession);
         boolean valid = NasClientResolver.allows(ctx, address, authProtocol.getType())

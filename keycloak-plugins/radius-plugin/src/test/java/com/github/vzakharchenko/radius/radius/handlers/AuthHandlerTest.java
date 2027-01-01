@@ -7,10 +7,13 @@ import com.github.vzakharchenko.radius.radius.holder.IRadiusUserInfoGetter;
 import com.github.vzakharchenko.radius.test.AbstractRadiusTest;
 import io.netty.channel.ChannelHandlerContext;
 import org.mockito.Mock;
+import org.mockito.ArgumentCaptor;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 import org.tinyradius.packet.AccessRequest;
+import org.tinyradius.packet.PacketType;
 import org.tinyradius.server.RequestCtx;
+import org.tinyradius.server.ResponseCtx;
 import org.tinyradius.util.RadiusEndpoint;
 
 import java.net.InetSocketAddress;
@@ -193,5 +196,22 @@ public class AuthHandlerTest extends AbstractRadiusTest {
         verify(authProtocol).verifyPassword();
     }
 
-
+    /**
+     * EAP is not supported. A request with an EAP message is refused with an Access-Reject
+     * and one warning; it used to end in an exception with a stack trace in the log.
+     */
+    @Test
+    public void anEapRequestIsRejectedBeforeAProtocolIsChosen() {
+        AccessRequest eap = new AccessRequest(realDictionary, 0, new byte[16], "test", "p");
+        eap.setAuthProtocol(AccessRequest.AUTH_EAP);
+        authHandler.getChannelHandler(session);
+        authHandler.setAuthRequestInitialization(authRequestInitialization);
+        authHandler.channelReadRadius(channelHandlerContext,
+                new RequestCtx(eap, radiusEndpoint));
+        ArgumentCaptor<Object> written = ArgumentCaptor.forClass(Object.class);
+        verify(channelHandlerContext).writeAndFlush(written.capture());
+        assertEquals(((ResponseCtx) written.getValue()).getResponse().getType(),
+                PacketType.ACCESS_REJECT);
+        verify(radiusAuthProtocolFactory, never()).create(any(), any());
+    }
 }

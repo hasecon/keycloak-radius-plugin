@@ -6,10 +6,13 @@ import com.github.vzakharchenko.radius.providers.AbstractRadiusServerProvider;
 import com.github.vzakharchenko.radius.providers.IRadiusAccountHandlerProvider;
 import com.github.vzakharchenko.radius.providers.IRadiusAuthHandlerProvider;
 import com.github.vzakharchenko.radius.radius.handlers.KeycloakSecretProvider;
+import com.github.vzakharchenko.radius.radius.wire.RadiusWire;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelInitializer;
+import io.netty.channel.ChannelOption;
 import io.netty.channel.EventLoopGroup;
+import io.netty.channel.FixedRecvByteBufAllocator;
 import io.netty.channel.nio.NioEventLoopGroup;
 import io.netty.channel.socket.DatagramChannel;
 import io.netty.channel.socket.nio.NioDatagramChannel;
@@ -39,8 +42,7 @@ public final class KeycloakRadiusServer
                 .getConfig().getRadiusSettings();
         if (radiusSettings.isUseUdpRadius()) {
             eventLoopGroup = createEventLoopGroup(radiusSettings);
-            final Bootstrap bootstrap = new Bootstrap()
-                    .channel(NioDatagramChannel.class).group(eventLoopGroup);
+            final Bootstrap bootstrap = bootstrap(eventLoopGroup);
             server = createRadiusServer(session, bootstrap, radiusSettings);
             server.isReady().addListener(future1 -> {
                 if (future1.isSuccess()) {
@@ -52,6 +54,16 @@ public final class KeycloakRadiusServer
                 }
             });
         }
+    }
+
+    /**
+     * Netty reads a datagram into a buffer of 2048 bytes unless it is told otherwise, and
+     * drops the rest. A RADIUS packet may be 4096 bytes long (RFC 2865 section 3).
+     */
+    static Bootstrap bootstrap(EventLoopGroup group) {
+        return new Bootstrap().channel(NioDatagramChannel.class).group(group)
+                .option(ChannelOption.RCVBUF_ALLOCATOR,
+                        new FixedRecvByteBufAllocator(RadiusWire.MAX_LENGTH));
     }
 
     private EventLoopGroup createEventLoopGroup(RadiusServerSettings radiusSettings) {

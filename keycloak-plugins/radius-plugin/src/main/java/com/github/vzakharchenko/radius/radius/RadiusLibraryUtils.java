@@ -99,8 +99,20 @@ public final class RadiusLibraryUtils {
         return user;
     }
 
+    /**
+     * @return false for a name from a packet that cannot be the name of a user or a realm: it
+     * holds a NUL character. Such a name is not looked up, because a database refuses it as
+     * a value, with an error.
+     */
+    public static boolean canBeAName(String name) {
+        return name != null && name.indexOf('\0') < 0;
+    }
+
     public static UserModel getUserModel(KeycloakSession localSession,
                                          String username, RealmModel realm) {
+        if (!canBeAName(username)) {
+            return null;
+        }
         UserModel user = getUserByUsername(localSession, username, realm);
         if (user == null) {
             user = getUserByEmail(localSession, username, realm);

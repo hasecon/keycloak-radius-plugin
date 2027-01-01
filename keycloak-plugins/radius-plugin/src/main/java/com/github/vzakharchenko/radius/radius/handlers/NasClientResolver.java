@@ -7,6 +7,7 @@ import io.netty.channel.ChannelHandlerContext;
 import io.netty.util.AttributeKey;
 import org.jboss.logging.Logger;
 import org.keycloak.models.KeycloakSession;
+import org.tinyradius.packet.AccessRequest;
 
 import java.net.InetSocketAddress;
 
@@ -64,5 +65,23 @@ public final class NasClientResolver {
                     + "\"protocols\" in radius.config)", client.getName(), protocol);
         }
         return allowed;
+    }
+
+    /**
+     * EAP is not supported. A device that is set up for it is told so in the log and gets
+     * Access-Reject, like a device that uses a protocol it may not use.
+     *
+     * @return true if the request holds an EAP message
+     */
+    public static boolean usesEap(ChannelHandlerContext ctx, InetSocketAddress address,
+                                  AccessRequest request) {
+        boolean eap = AccessRequest.AUTH_EAP.equals(request.getAuthProtocol());
+        if (eap) {
+            NasClient client = resolve(ctx, address);
+            LOGGER.warnf("RADIUS login refused: client \"%s\" sent an EAP message, and EAP is "
+                    + "not supported; set the device to PAP", client == null ? "unknown"
+                    : client.getName());
+        }
+        return eap;
     }
 }
