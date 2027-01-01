@@ -512,6 +512,7 @@
               <ignoredUnusedDeclaredDependencies>
                 <!-- needed during tests by the radius-plugin test-jar -->
                 <ignoredUnusedDeclaredDependency>commons-io:commons-io:jar:*</ignoredUnusedDeclaredDependency>
+                <ignoredUnusedDeclaredDependency>io.micrometer:micrometer-core:jar:*</ignoredUnusedDeclaredDependency>
                 <ignoredUnusedDeclaredDependency>io.netty:netty-transport:jar:*</ignoredUnusedDeclaredDependency>
                 <ignoredUnusedDeclaredDependency>io.quarkus.resteasy.reactive:resteasy-reactive:jar:*</ignoredUnusedDeclaredDependency>
                 <ignoredUnusedDeclaredDependency>jakarta.persistence:jakarta.persistence-api:jar:*</ignoredUnusedDeclaredDependency>

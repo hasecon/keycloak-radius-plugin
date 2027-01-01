@@ -43,6 +43,8 @@
 
     <!-- integration tests need Docker, so they only run with -Pit -->
     <skipITs>true</skipITs>
+    <!-- load tests need Docker as well, and only run with -Pload -->
+    <skipLoadTests>true</skipLoadTests>
   </properties>
 
   <profiles>
@@ -51,6 +53,16 @@
       <id>it</id>
       <properties>
         <skipITs>false</skipITs>
+      </properties>
+    </profile>
+    <profile>
+      <!--
+        Runs the load tests of keycloak-plugins/integration-tests: Keycloak in production mode
+        on PostgreSQL, under a steady load and under more than it can handle. Needs Docker.
+      -->
+      <id>load</id>
+      <properties>
+        <skipLoadTests>false</skipLoadTests>
       </properties>
     </profile>
     <profile>

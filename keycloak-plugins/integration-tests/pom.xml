@@ -10,13 +10,15 @@
   <artifactId>integration-tests</artifactId>
 
   <name>Integration tests</name>
-  <description>Starts the real Keycloak image with the plugin JARs and talks RADIUS to it. Run with -Pit; needs Docker.</description>
+  <description>Starts the real Keycloak image with the plugin JARs and talks RADIUS to it. Run with -Pit; the load tests with -Pload. Needs Docker.</description>
 
   <properties>
     <analyzersLocation>${project.parent.basedir}/../analyzers</analyzersLocation>
     <!-- Override to test another Keycloak build, for example quay.io/keycloak/keycloak:nightly -->
     <it.keycloak.image>quay.io/keycloak/keycloak:${keycloak.version}</it.keycloak.image>
     <it.freeradius.image>freeradius/freeradius-server:3.2.11@sha256:41846934e7c38c17ac43be6a9e66413849a63d76d6457c1683822063f8392219</it.freeradius.image>
+    <!-- the database of the load tests -->
+    <load.postgres.image>postgres:17.11-alpine@sha256:e5d2edd28b1f8d40a0a6c0c9cdc545b19b56a0d5d88f94bc11a97d970d4700d0</load.postgres.image>
   </properties>
 
   <dependencies>
@@ -117,6 +119,20 @@
               <skip>${skipITs}</skip>
             </configuration>
           </execution>
+          <execution>
+            <!-- the same JARs, when only the load tests run -->
+            <id>copy-provider-jars-load</id>
+            <goals>
+              <goal>copy-dependencies</goal>
+            </goals>
+            <phase>pre-integration-test</phase>
+            <configuration>
+              <includeGroupIds>${project.groupId}</includeGroupIds>
+              <excludeTransitive>true</excludeTransitive>
+              <outputDirectory>${project.build.directory}/providers</outputDirectory>
+              <skip>${skipLoadTests}</skip>
+            </configuration>
+          </execution>
         </executions>
       </plugin>
       <plugin>
@@ -128,6 +144,7 @@
           <systemPropertyVariables>
             <it.keycloak.image>${it.keycloak.image}</it.keycloak.image>
             <it.freeradius.image>${it.freeradius.image}</it.freeradius.image>
+            <load.postgres.image>${load.postgres.image}</load.postgres.image>
             <it.providers.dir>${project.build.directory}/providers</it.providers.dir>
             <it.logs.dir>${project.build.directory}</it.logs.dir>
           </systemPropertyVariables>
@@ -138,6 +155,22 @@
               <goal>integration-test</goal>
               <goal>verify</goal>
             </goals>
+          </execution>
+          <execution>
+            <!-- -Pload: the classes named *LT, with a report and a summary of their own -->
+            <id>load-tests</id>
+            <goals>
+              <goal>integration-test</goal>
+              <goal>verify</goal>
+            </goals>
+            <configuration>
+              <skipITs>${skipLoadTests}</skipITs>
+              <includes>
+                <include>**/*LT.java</include>
+              </includes>
+              <reportsDirectory>${project.build.directory}/load-reports</reportsDirectory>
+              <summaryFile>${project.build.directory}/load-reports/failsafe-summary.xml</summaryFile>
+            </configuration>
           </execution>
         </executions>
       </plugin>

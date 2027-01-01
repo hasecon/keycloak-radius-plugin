@@ -49,6 +49,7 @@
         "jakarta.**",
         "commons-codec:commons-codec",
         "commons-io:commons-io",
+        "io.micrometer:**",
         "org.apache.commons:commons-lang3"
       ],
       "matchManagers": ["maven"],
@@ -98,6 +99,17 @@
       ],
       "matchStrings": [
         "(?<depName>freeradius/freeradius-server):(?<currentValue>[0-9.]+)@(?<currentDigest>sha256:[0-9a-f]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "description": "The PostgreSQL image of the load tests.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^keycloak-plugins/integration-tests/pom\\.xml$/"
+      ],
+      "matchStrings": [
+        "(?<depName>postgres):(?<currentValue>[0-9.]+-alpine)@(?<currentDigest>sha256:[0-9a-f]{64})"
       ],
       "datasourceTemplate": "docker"
     }

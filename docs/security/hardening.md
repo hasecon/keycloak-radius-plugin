@@ -116,6 +116,12 @@ guide lists the choices that remain yours. Items marked **must** close a real at
   `radius-disconnect-plugin` that functionality does not exist.
 - Do not open the Java debug port, and do not run `start-dev`, in production.
 - Forward logs to another system and keep clocks synchronised (NTP).
+- Switch on the metrics of Keycloak (`--metrics-enabled=true`) and collect them. The plugin
+  adds its own, see [Metrics](../../README.md#metrics). Alert on
+  `keycloak_radius_requests_dropped_total` (the server is saturated) and on
+  `keycloak_radius_packets_refused_total` (packets from senders that are not configured, or
+  with a wrong secret). Keep the management port that serves them off the networks of the
+  devices.
 - To look for a fault, raise the log level of the plugin only:
   `--log-level=INFO,com.github.vzakharchenko:DEBUG`. It shows which packets arrive and what
   is answered, without their content. Lower it again afterwards: user names and addresses
@@ -146,6 +152,7 @@ Older `radclient` versions send no Message-Authenticator unless you add
 - [ ] Brute force detection on in every realm with a RADIUS client; `requireBruteForceDetection` not switched off
 - [ ] `replyAttributes` set for every proxy upstream
 - [ ] Events saved or forwarded; alerts on dropped packets and lockouts
+- [ ] Metrics collected; alerts on dropped requests and refused packets
 - [ ] `radius.config` and key files readable by Keycloak only (no start-up warning about its permissions); backed up
 - [ ] Plugin and Keycloak versions match; update process agreed
 - [ ] Residual risks from the [threat model](threat-model.md#residual-risks) recorded in your

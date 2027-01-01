@@ -11,6 +11,7 @@ Requires JDK 21 or 25. Maven comes from the wrapper (`./mvnw`, Maven 3.9). One r
 ```bash
 ./mvnw clean install                           # unit tests, static analysis, coverage
 ./mvnw -Pit clean install                      # plus integration tests (needs Docker); what CI runs
+./mvnw -Pload clean install                    # plus the load tests (needs Docker), see docs/load-testing.md
 ./mvnw clean install -DskipTests -Dfast-build  # quick: no tests, Checkstyle, PMD, SpotBugs
 
 ./mvnw -f keycloak-plugins/pom.xml -pl radius-plugin test -Dtest=AuthHandlerTest
@@ -63,6 +64,7 @@ From inside `keycloak/`: `./init.sh` (once per Keycloak version), `./buildAndSta
 - **Fail closed.** Rules that cannot be evaluated reject, configuration that would be open stops the start (`NasClientFactory`, `SecretPolicy`, `RadSecFactory`), an upstream that does not answer rejects. A client needs `realms` (`"*"` is the explicit "every realm"; a `NasClient` built without realms may use none), and a realm without brute force detection is not served unless `requireBruteForceDetection` is off.
 - **Nothing from a packet is trusted as an address.** Client IP in events is the socket address; Disconnect-Requests go to the authenticated source address or `coaAddress`.
 - **Values from packets go through `LogText.safe` before logging.** Never log packets, passwords or secrets, at any level. The plugin decodes packets itself (`RadiusDatagramCodec`, `RadSecCodec`), because the library's codecs dump every packet at debug level; do not put a library codec or handler that logs in a pipeline.
+- **Meters have fixed names and tags.** `radius/metrics/RadiusMetrics` registers them in Keycloak's global Micrometer registry (as Keycloak does with its own); they are counted at the choke points: `AbstractHandler.send`, `UnansweredRequest.signal`, `RequestExecutor` and `DropLog`. Never put a value from a packet in a name or a tag. A new meter goes in the README table, and a module whose tests reach these classes needs `micrometer-core` in test scope (`provided` is not inherited).
 - **No network I/O inside a transaction.** Proxy calls and Disconnect-Requests are prepared in the transaction and run after it (`IUpstreamCall`, the `Runnable` from `IRadiusCOAProvider.logout`), through the shared client in `radius/client`.
 
 ### Access-Request flow
@@ -100,8 +102,12 @@ The integration run ends with a check of the Keycloak log (`ContainerLogCheck`, 
 - with `-Dit.test=...` the records that only a whole run produces are not required;
 - `ContainerLogCheckIT` tests the check itself on logs written out in the test.
 
+### Load tests
+
+`LoadLT` (package `load` of `integration-tests`, only with `-Pload`) runs against `LoadEnvironment`: Keycloak started with `start` on PostgreSQL, log at INFO, metrics on, limited to 2 processors. `LoadDriver` plays devices on virtual threads. The tests assert behaviour, never speed: right and authentic replies, meters that equal what the devices saw, and under overload dropped requests, a reachable Keycloak and recovery. Numbers go to `integration-tests/target/load-report.json`. The run ends with the same check of the Keycloak log. Classes are named `*LT` so the `-Pit` run does not pick them up.
+
 ## CI and releases
 
-`.github/workflows/`: `ci.yml` (JDK 21 and 25, integration tests, distribution, image smoke test, examples), CodeQL, dependency review, Trivy, Scorecard, a weekly `keycloak-nightly.yml`, and `release.yml` on tags `v<plugin>-<keycloak>` (JARs with checksums, SBOM and attestation; signed multi-arch image on ghcr.io). A release needs its notes in `docs/release/<plugin version>.md`: that file becomes the text of the GitHub release, so links in it are absolute. A plugin version with a suffix (`2.0.0-rc1`) is published as a pre-release, without the image tag `latest`. Actions are pinned by commit SHA and workflows default to `permissions: contents: read`; keep it that way.
+`.github/workflows/`: `ci.yml` (JDK 21 and 25, integration tests, load tests, distribution, image smoke test, examples), CodeQL, dependency review, Trivy, Scorecard, a weekly `keycloak-nightly.yml`, and `release.yml` on tags `v<plugin>-<keycloak>` (JARs with checksums, SBOM and attestation; signed multi-arch image on ghcr.io). A release needs its notes in `docs/release/<plugin version>.md`: that file becomes the text of the GitHub release, so links in it are absolute. A plugin version with a suffix (`2.0.0-rc1`) is published as a pre-release, without the image tag `latest`. Actions are pinned by commit SHA and workflows default to `permissions: contents: read`; keep it that way.
 
 `Examples/` holds demonstration Node.js apps with realm files; CI only installs them from their lockfiles.

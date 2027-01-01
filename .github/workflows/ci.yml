@@ -1,5 +1,5 @@
-# Builds the plugins and runs every check: Checkstyle, PMD, SpotBugs, coverage, unit tests
-# and the integration tests against the real Keycloak image.
+# Builds the plugins and runs every check: Checkstyle, PMD, SpotBugs, coverage, unit tests,
+# the integration tests against the real Keycloak image and the load tests.
 name: CI
 
 on:
@@ -51,6 +51,50 @@ jobs:
             keycloak-plugins/integration-tests/target/*.log
             keycloak-plugins/integration-tests/target/keycloak-log-check.txt
           retention-days: 7
+
+  load:
+    name: Load tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Build the plugins
+        run: ./mvnw --batch-mode --no-transfer-progress -DskipTests -Dfast-build clean install
+      - name: Steady load, overload and recovery against Keycloak on PostgreSQL
+        run: >-
+          ./mvnw --batch-mode --no-transfer-progress -f keycloak-plugins/pom.xml
+          -pl integration-tests -Pload -Dfast-build verify
+      - name: Show the numbers of the run
+        if: always()
+        run: |
+          report=keycloak-plugins/integration-tests/target/load-report.json
+          if [ -f "$report" ]; then
+            {
+              echo '### Load tests'
+              echo 'Measured on a shared runner: the numbers show the run, not the plugin.'
+              echo '```json'
+              cat "$report"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Keep the report, the test reports and the Keycloak log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: load-tests
+          path: |
+            keycloak-plugins/integration-tests/target/load-report.json
+            keycloak-plugins/integration-tests/target/load-reports/
+            keycloak-plugins/integration-tests/target/keycloak-load.log
+            keycloak-plugins/integration-tests/target/keycloak-load-log-check.txt
+          retention-days: 14
 
   distribution:
     name: Development distribution
