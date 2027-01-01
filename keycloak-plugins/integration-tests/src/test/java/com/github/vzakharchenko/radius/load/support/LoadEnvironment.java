@@ -47,13 +47,16 @@ public final class LoadEnvironment {
     private static final long MEBIBYTE = 1024L * 1024L;
     private static final long NANO_CPUS = 1_000_000_000L;
     /**
-     * What Keycloak prints outside its log format when it is started with {@code start} and
-     * first has to build itself with the providers.
+     * What Keycloak prints outside its log format when it is started with {@code start}: it
+     * first builds itself with the providers, and it warns that the test reaches it over HTTP.
+     * None of it holds a value from a packet.
      */
     private static final Pattern BUILD_OUTPUT = Pattern.compile("^(Updating the configuration "
-            + "and installing your custom providers.*|Server configuration updated and "
-            + "installed successfully.*|Next time, consider using the --optimized.*|"
-            + "Changes detected in configuration\\. Updating the server image\\.)$");
+            + "and installing your custom providers.*|Changes detected in configuration\\. "
+            + "Updating the server image\\.|Server configuration updated and .*|"
+            + "\\tkc\\.sh show-config|Next time.* --optimized .*|"
+            + "WARNING: With HTTPS not enabled, .*|"
+            + "\\d{4}-\\d{2}-\\d{2} [\\d:,]+ WARNING +\\[io\\.opentelemetry\\.usage] .*)$");
     private static final ObjectMapper JSON = new ObjectMapper()
             .enable(SerializationFeature.INDENT_OUTPUT);
 
