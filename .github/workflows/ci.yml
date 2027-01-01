@@ -76,6 +76,7 @@ jobs:
         run: |
           report=keycloak-plugins/integration-tests/target/load-report.json
           if [ -f "$report" ]; then
+            cat "$report"
             {
               echo '### Load tests'
               echo 'Measured on a shared runner: the numbers show the run, not the plugin.'

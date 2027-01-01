@@ -118,6 +118,11 @@ public final class LoadEnvironment {
                 .withEnv("KC_METRICS_ENABLED", "true")
                 .withEnv("KC_HEALTH_ENABLED", "true")
                 .withCommand("start", "--import-realm")
+                // started with start, Keycloak listens before it has set up the database and
+                // imported the realm; the run begins when the realm answers
+                .waitingFor(Wait.forHttp("/realms/" + LoadRealm.NAME)
+                        .forPort(KeycloakRadiusContainer.HTTP_PORT).forStatusCode(200)
+                        .withStartupTimeout(Duration.ofMinutes(5)))
                 .withCreateContainerCmdModifier(cmd -> cmd.getHostConfig()
                         .withNanoCPUs(cpus * NANO_CPUS)
                         .withMemory(memoryMb * MEBIBYTE));
