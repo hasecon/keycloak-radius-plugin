@@ -1,5 +1,6 @@
 package com.github.vzakharchenko.radius.radius.handlers;
 
+import com.github.vzakharchenko.radius.radius.metrics.RadiusMetrics;
 import org.jboss.logging.Logger;
 
 import java.util.concurrent.ArrayBlockingQueue;
@@ -31,7 +32,8 @@ public final class RequestExecutor {
     private static final long IDLE_SECONDS = 60L;
     private static final long LOG_INTERVAL_MILLIS = 10_000L;
     private static final Runnable NOTHING = () -> { };
-    private static final RequestExecutor INSTANCE = new RequestExecutor(THREADS, QUEUE_LENGTH);
+    private static final RequestExecutor INSTANCE = measured(
+            new RequestExecutor(THREADS, QUEUE_LENGTH));
 
     private final ThreadPoolExecutor executor;
     private final long maxWaitNanos;
@@ -51,16 +53,26 @@ public final class RequestExecutor {
 
         @Override
         public void run() {
-            if (System.nanoTime() - queuedAt > maxWaitNanos) {
+            long waited = System.nanoTime() - queuedAt;
+            if (waited > maxWaitNanos) {
+                RadiusMetrics.waitedTooLong();
                 dropped("they waited too long for a free handler");
                 giveUp();
                 return;
             }
+            RadiusMetrics.waited(waited);
+            handle();
+        }
+
+        private void handle() {
+            long started = System.nanoTime();
             try {
                 task.run();
             } catch (RuntimeException e) {
                 LOGGER.error("a RADIUS request could not be handled", e);
                 giveUp();
+            } finally {
+                RadiusMetrics.handled(System.nanoTime() - started);
             }
         }
 
@@ -90,6 +102,16 @@ public final class RequestExecutor {
         executor.allowCoreThreadTimeOut(true);
     }
 
+    /** The shared executor is the one whose queue and handlers are on the metrics endpoint. */
+    private static RequestExecutor measured(RequestExecutor executor) {
+        RadiusMetrics.gauge(RadiusMetrics.WAITING,
+                "RADIUS requests that wait for a free handler", executor,
+                RequestExecutor::getWaiting);
+        RadiusMetrics.gauge(RadiusMetrics.BUSY,
+                "Handlers that work on a RADIUS request", executor, RequestExecutor::getBusy);
+        return executor;
+    }
+
     /** The executor of all RADIUS listeners of this server. */
     public static RequestExecutor shared() {
         return INSTANCE;
@@ -112,6 +134,7 @@ public final class RequestExecutor {
     }
 
     private void rejected(Runnable job) {
+        RadiusMetrics.queueFull();
         dropped("all handlers are busy and the queue is full");
         if (job instanceof Job request) {
             request.giveUp();
@@ -136,6 +159,11 @@ public final class RequestExecutor {
     /** @return the number of threads that exist now */
     public int getThreads() {
         return executor.getPoolSize();
+    }
+
+    /** @return the number of threads that handle a request now */
+    public int getBusy() {
+        return executor.getActiveCount();
     }
 
     /** @return the number of requests that wait for a thread now */

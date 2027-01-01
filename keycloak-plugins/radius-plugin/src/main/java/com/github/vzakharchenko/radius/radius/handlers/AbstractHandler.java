@@ -2,6 +2,7 @@ package com.github.vzakharchenko.radius.radius.handlers;
 
 import com.github.vzakharchenko.radius.providers.IRadiusProxyProvider;
 import com.github.vzakharchenko.radius.providers.IUpstreamCall;
+import com.github.vzakharchenko.radius.radius.metrics.RadiusMetrics;
 import com.github.vzakharchenko.radius.radius.server.UnansweredRequest;
 import io.netty.channel.ChannelHandlerContext;
 import org.jboss.logging.Logger;
@@ -89,6 +90,7 @@ public abstract class AbstractHandler<T extends Provider>
             return;
         }
         msg.getRequest().getAttributes(PROXY_STATE).forEach(finalAnswer::addAttribute);
+        RadiusMetrics.response(finalAnswer.getType());
         ctx.writeAndFlush(msg.withResponse(finalAnswer));
     }
 

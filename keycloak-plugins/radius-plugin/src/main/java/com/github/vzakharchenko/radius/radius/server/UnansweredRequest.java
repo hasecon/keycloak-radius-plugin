@@ -1,5 +1,6 @@
 package com.github.vzakharchenko.radius.radius.server;
 
+import com.github.vzakharchenko.radius.radius.metrics.RadiusMetrics;
 import io.netty.channel.ChannelHandlerContext;
 import org.tinyradius.server.RequestCtx;
 
@@ -42,6 +43,7 @@ public final class UnansweredRequest {
 
     /** Reports to the guard of the channel that the request gets no reply. */
     public static void signal(ChannelHandlerContext ctx, RequestCtx request) {
+        RadiusMetrics.unansweredRequest();
         ctx.writeAndFlush(from(request));
     }
 

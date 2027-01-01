@@ -1,5 +1,6 @@
 package com.github.vzakharchenko.radius.radius.server;
 
+import com.github.vzakharchenko.radius.radius.metrics.RadiusMetrics;
 import org.jboss.logging.Logger;
 
 import java.net.InetSocketAddress;
@@ -43,6 +44,7 @@ public final class DropLog {
      * @return true if the packet was reported as a warning
      */
     public boolean dropped(InetSocketAddress peer, String reason) {
+        RadiusMetrics.refusedPacket();
         String address = peer == null || peer.getAddress() == null
                 ? "unknown address" : peer.getAddress().getHostAddress();
         String key = address + '|' + reason;

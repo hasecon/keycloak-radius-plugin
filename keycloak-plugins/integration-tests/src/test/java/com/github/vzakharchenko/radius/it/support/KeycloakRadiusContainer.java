@@ -42,11 +42,24 @@ public final class KeycloakRadiusContainer extends GenericContainer<KeycloakRadi
 
     private static final String KC_HOME = "/opt/keycloak";
     private static final String CONFIG_DIR = KC_HOME + "/radius-config";
+    private static final String IMPORT_DIR = KC_HOME + "/data/import/";
 
     /**
+     * Keycloak in development mode with the realms of the integration tests.
+     *
      * @param radiusConfig the content of radius.config
      */
     public KeycloakRadiusContainer(String image, Path providersDir, String radiusConfig) {
+        this(image, providersDir, radiusConfig,
+                List.of("realm-radius-it.json", "realm-radius-it-2.json"));
+    }
+
+    /**
+     * @param radiusConfig   the content of radius.config
+     * @param realmResources the realm files on the classpath to import at the start
+     */
+    public KeycloakRadiusContainer(String image, Path providersDir, String radiusConfig,
+                                   List<String> realmResources) {
         super(DockerImageName.parse(image));
         withExposedPorts(HTTP_PORT, RADSEC_PORT);
         withNetworkAliases(NETWORK_ALIAS);
@@ -59,9 +72,9 @@ public final class KeycloakRadiusContainer extends GenericContainer<KeycloakRadi
             withCopyFileToContainer(MountableFile.forClasspathResource("radsec/" + file, 0644),
                     CONFIG_DIR + "/radsec/" + file);
         }
-        for (String realm : new String[]{"realm-radius-it.json", "realm-radius-it-2.json"}) {
+        for (String realm : realmResources) {
             withCopyFileToContainer(MountableFile.forClasspathResource(realm),
-                    KC_HOME + "/data/import/" + realm);
+                    IMPORT_DIR + realm);
         }
         providerJars(providersDir).forEach(jar -> withCopyFileToContainer(
                 MountableFile.forHostPath(jar), KC_HOME + "/providers/" + jar.getFileName()));
@@ -96,6 +109,11 @@ public final class KeycloakRadiusContainer extends GenericContainer<KeycloakRadi
             throw new UncheckedIOException("cannot list " + providersDir
                     + " (run the build up to pre-integration-test first)", e);
         }
+    }
+
+    /** Imports a realm that the test run wrote itself. */
+    public KeycloakRadiusContainer withRealm(String fileName, String json) {
+        return withCopyToContainer(Transferable.of(json), IMPORT_DIR + fileName);
     }
 
     /** Host port that Docker mapped to the given UDP port of the container. */

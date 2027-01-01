@@ -309,6 +309,28 @@ requires; one Access-Accept starts one session. Only the device that started a s
 update or stop it. A failed accounting request is not acknowledged, so the device sends it
 again.
 
+## Metrics
+
+With metrics switched on in Keycloak (`--metrics-enabled=true`) the plugin adds its own
+meters to the metrics endpoint of Keycloak (`/metrics` on the management port):
+
+| Metric | What it counts |
+|---|---|
+| `keycloak_radius_responses_total{type}` | replies sent: `access_accept`, `access_reject`, `accounting_response`, `other` |
+| `keycloak_radius_requests_unanswered_total` | requests that ended without a reply, the dropped ones among them |
+| `keycloak_radius_requests_dropped_total{reason}` | requests not handled because the server was saturated: `queue_full`, `waited_too_long` |
+| `keycloak_radius_packets_refused_total` | UDP packets refused before they were handled: unknown sender, malformed, not authentic |
+| `keycloak_radius_requests_wait_seconds` | time a request waited for a free handler (count, sum, max) |
+| `keycloak_radius_requests_handling_seconds` | time a handler worked on a request (count, sum, max) |
+| `keycloak_radius_requests_waiting` | requests that wait for a free handler now |
+| `keycloak_radius_handlers_busy` | handlers that work on a request now |
+
+Requests are handled by `max(8, 4 x processors)` handlers with a queue of 32 requests per
+handler. A request that finds the queue full, or that waited more than 10 seconds, is
+dropped; the device sends it again. A `dropped` counter that rises means the server gets
+more than it can handle. A `refused` counter that rises means packets from an address or
+with a secret that is not configured. No metric carries a user name or an address.
+
 ## Custom dictionary
 
 Create a dictionary in FreeRADIUS format and point `externalDictionary` at it:
@@ -336,7 +358,8 @@ cd keycloak
 ```
 
 The first start writes a `radius.config` with a random secret for clients on localhost.
-See [CLAUDE.md](CLAUDE.md) for the architecture.
+See [CLAUDE.md](CLAUDE.md) for the architecture, and [docs/load-testing.md](docs/load-testing.md)
+for the load tests (`./mvnw -Pload clean install`).
 
 ## Security
 
