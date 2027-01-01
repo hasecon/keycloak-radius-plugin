@@ -1,7 +1,6 @@
 package com.github.vzakharchenko.radius.radius.client;
 
-import io.netty.buffer.ByteBuf;
-import io.netty.buffer.ByteBufUtil;
+import com.github.vzakharchenko.radius.radius.wire.PacketBytes;
 import io.netty.buffer.Unpooled;
 import org.tinyradius.packet.PacketEncoder;
 import org.tinyradius.packet.RadiusPacket;
@@ -41,23 +40,13 @@ public final class RadiusRequester {
         PacketEncoder encoder = new PacketEncoder(request.getDictionary());
         try {
             byte[] answer = exchange.exchange(target.address(),
-                    encode(encoder, request.encodeRequest(target.secret())),
+                    PacketBytes.request(request.encodeRequest(target.secret())),
                     target.secret().getBytes(StandardCharsets.UTF_8),
                     target.requireMessageAuthenticator());
             return answer.length == 0 ? null
                     : encoder.fromByteBuf(Unpooled.wrappedBuffer(answer));
         } catch (RadiusPacketException e) {
             throw new IllegalStateException("RADIUS packet could not be encoded or decoded", e);
-        }
-    }
-
-    private static byte[] encode(PacketEncoder encoder, RadiusPacket request)
-            throws RadiusPacketException {
-        ByteBuf buffer = encoder.toByteBuf(request);
-        try {
-            return ByteBufUtil.getBytes(buffer);
-        } finally {
-            buffer.release();
         }
     }
 }

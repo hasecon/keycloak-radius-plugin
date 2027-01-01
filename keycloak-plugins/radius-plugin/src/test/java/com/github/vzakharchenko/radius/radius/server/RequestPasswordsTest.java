@@ -2,6 +2,7 @@ package com.github.vzakharchenko.radius.radius.server;
 
 import com.github.vzakharchenko.radius.test.AbstractRadiusTest;
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.UnpooledByteBufAllocator;
 import org.testng.annotations.Test;
 import org.tinyradius.attribute.Attributes;
 import org.tinyradius.packet.AccessRequest;
@@ -74,5 +75,19 @@ public class RequestPasswordsTest extends AbstractRadiusTest {
 
         RequestPasswords.read(good, SECRET);
         expectThrows(RadiusPacketException.class, () -> RequestPasswords.read(other, SECRET));
+    }
+
+    /** The library would take buffers of Netty for this check and never release them. */
+    @Test
+    public void accountingRequestIsCheckedWithoutABufferOfNetty() throws Exception {
+        AccountingRequest sent = new AccountingRequest(realDictionary, 11, null);
+        sent.addAttribute("User-Name", "alice");
+        sent.addAttribute("Acct-Session-Id", "session-0001");
+        RadiusPacket request = received(sent.encodeRequest(SECRET));
+        long before = UnpooledByteBufAllocator.DEFAULT.metric().usedHeapMemory();
+
+        RequestPasswords.read(request, SECRET);
+
+        assertEquals(UnpooledByteBufAllocator.DEFAULT.metric().usedHeapMemory(), before);
     }
 }

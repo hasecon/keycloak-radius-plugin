@@ -2,7 +2,9 @@ package com.github.vzakharchenko.radsec.codec;
 
 import com.github.vzakharchenko.radius.models.RadSecSettings;
 import com.github.vzakharchenko.radius.radius.server.RequestPasswords;
+import com.github.vzakharchenko.radius.radius.wire.PacketBytes;
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.MessageToMessageCodec;
@@ -37,10 +39,9 @@ public class RadSecCodec extends MessageToMessageCodec<ByteBuf, ResponseCtx> {
     @Override
     protected void encode(ChannelHandlerContext ctx, ResponseCtx msg, List<Object> out) {
         try {
-            RadiusPacket packet = msg.getResponse().encodeResponse(
-                    RadSecSettings.FIXED_SECRET, msg.getRequest().getAuthenticator());
-            out.add(packetEncoder.toByteBuf(packet));
-        } catch (RadiusPacketException e) {
+            out.add(Unpooled.wrappedBuffer(PacketBytes.reply(msg.getResponse(),
+                    msg.getRequest().getAuthenticator(), RadSecSettings.FIXED_SECRET)));
+        } catch (IllegalArgumentException e) {
             LOGGER.error("RADIUS reply to " + ctx.channel().remoteAddress()
                     + " cannot be encoded: " + e.getMessage(), e);
         }
