@@ -1,8 +1,10 @@
 package com.github.vzakharchenko.radius.radius.server;
 
 import com.github.vzakharchenko.radius.event.log.LogText;
+import com.github.vzakharchenko.radius.radius.wire.PacketBytes;
 import com.github.vzakharchenko.radius.radius.wire.RadiusWire;
 import io.netty.buffer.ByteBufUtil;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelDuplexHandler;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
@@ -93,12 +95,13 @@ public class RadiusDatagramCodec extends ChannelDuplexHandler {
         InetSocketAddress peer = reply.getEndpoint().getAddress();
         DatagramPacket datagram;
         try {
-            RadiusPacket packet = reply.getResponse().encodeResponse(
-                    reply.getEndpoint().getSecret(), reply.getRequest().getAuthenticator());
-            datagram = packetEncoder.toDatagram(packet, peer, localAddress(ctx));
+            RadiusPacket packet = reply.getResponse();
+            datagram = new DatagramPacket(Unpooled.wrappedBuffer(PacketBytes.reply(packet,
+                    reply.getRequest().getAuthenticator(), reply.getEndpoint().getSecret())),
+                    peer, localAddress(ctx));
             LOGGER.debugf("%s %d sent to %s", PacketType.getPacketTypeName(packet.getType()),
                     packet.getIdentifier(), peer);
-        } catch (RadiusPacketException | RuntimeException e) {
+        } catch (RuntimeException e) {
             LOGGER.warnf("RADIUS reply to %s cannot be written: %s", peer,
                     LogText.safe(e.getMessage()));
             // tell the guard that no reply follows
