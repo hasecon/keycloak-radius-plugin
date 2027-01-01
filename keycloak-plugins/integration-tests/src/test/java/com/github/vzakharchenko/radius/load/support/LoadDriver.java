@@ -57,9 +57,14 @@ public final class LoadDriver {
         private final LongAdder notAuthentic = new LongAdder();
         private final LongAdder late = new LongAdder();
         private final LongAdder resent = new LongAdder();
+        private final LongAdder[] byAttempt = new LongAdder[MOST_ATTEMPTS];
         private final Queue<Long> latencies = new ConcurrentLinkedQueue<>();
         private final Queue<String> failures = new ConcurrentLinkedQueue<>();
         private long nanos;
+
+        private Outcome() {
+            Arrays.setAll(byAttempt, attempt -> new LongAdder());
+        }
 
         /** Logins with the right password that got Access-Accept. */
         public long rightAccepted() {
@@ -104,6 +109,14 @@ public final class LoadDriver {
             return rightAccepted() + rightRejected() + wrongAccepted() + wrongRejected();
         }
 
+        /**
+         * @param attempt 1 for the first time a request was sent
+         * @return the logins whose reply came while the device waited after that attempt
+         */
+        public long answeredOnAttempt(int attempt) {
+            return byAttempt[Math.min(attempt, MOST_ATTEMPTS) - 1].sum();
+        }
+
         /** Sockets that failed and other faults of the driver itself. */
         public List<String> failures() {
             return List.copyOf(failures);
@@ -137,6 +150,11 @@ public final class LoadDriver {
             numbers.put("rightPasswordRejected", rightRejected());
             numbers.put("wrongPasswordAccepted", wrongAccepted());
             numbers.put("wrongPasswordRejected", wrongRejected());
+            for (int attempt = 2; attempt <= MOST_ATTEMPTS; attempt++) {
+                if (answeredOnAttempt(attempt) > 0) {
+                    numbers.put("answeredOnAttempt" + attempt, answeredOnAttempt(attempt));
+                }
+            }
             numbers.put("unanswered", unanswered());
             numbers.put("resent", resent());
             numbers.put("lateReplies", late());
@@ -156,6 +174,8 @@ public final class LoadDriver {
 
     /** Requests a device gave up, kept to recognise a reply that still comes for one. */
     private static final int REMEMBERED = 16;
+    /** Replies after a later attempt than this are counted with it. */
+    private static final int MOST_ATTEMPTS = 8;
     private static final int BUFFER = 4096;
 
     private final InetSocketAddress server;
@@ -204,12 +224,14 @@ public final class LoadDriver {
         byte[] wire = codec.encodeAccessRequest(request, MessageAuth.VALID);
         long started = System.nanoTime();
         Reply reply = null;
-        for (int attempt = 0; attempt < plan.attempts() && reply == null; attempt++) {
+        int attempt = 0;
+        while (attempt < plan.attempts() && reply == null) {
             if (attempt > 0) {
                 outcome.resent.increment();
             }
             socket.send(new DatagramPacket(wire, wire.length, server));
             reply = receive(socket, request, plan.timeout(), givenUp, outcome);
+            attempt++;
         }
         if (reply == null) {
             outcome.unanswered.increment();
@@ -220,6 +242,7 @@ public final class LoadDriver {
             return;
         }
         outcome.latencies.add(System.nanoTime() - started);
+        outcome.byAttempt[Math.min(attempt, MOST_ATTEMPTS) - 1].increment();
         count(device, reply, outcome);
     }
 

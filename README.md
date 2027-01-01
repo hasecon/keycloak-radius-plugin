@@ -359,7 +359,8 @@ cd keycloak
 
 The first start writes a `radius.config` with a random secret for clients on localhost.
 See [CLAUDE.md](CLAUDE.md) for the architecture, and [docs/load-testing.md](docs/load-testing.md)
-for the load tests (`./mvnw -Pload clean install`).
+for the load tests (`./mvnw -Pload clean install`) and the weekly run with hostile senders
+and a soak run (`-Pweekly`).
 
 ## Security
 

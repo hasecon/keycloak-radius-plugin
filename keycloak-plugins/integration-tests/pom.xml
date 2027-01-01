@@ -10,7 +10,7 @@
   <artifactId>integration-tests</artifactId>
 
   <name>Integration tests</name>
-  <description>Starts the real Keycloak image with the plugin JARs and talks RADIUS to it. Run with -Pit; the load tests with -Pload. Needs Docker.</description>
+  <description>Starts the real Keycloak image with the plugin JARs and talks RADIUS to it. Run with -Pit; the load tests with -Pload, the long ones with -Pweekly. Needs Docker.</description>
 
   <properties>
     <analyzersLocation>${project.parent.basedir}/../analyzers</analyzersLocation>
@@ -157,7 +157,7 @@
             </goals>
           </execution>
           <execution>
-            <!-- -Pload: the classes named *LT, with a report and a summary of their own -->
+            <!-- -Pload: the classes named *LT, -Pweekly: those named *WT; with a report and a summary of their own -->
             <id>load-tests</id>
             <goals>
               <goal>integration-test</goal>
@@ -166,8 +166,10 @@
             <configuration>
               <skipITs>${skipLoadTests}</skipITs>
               <includes>
-                <include>**/*LT.java</include>
+                <include>${load.tests}</include>
               </includes>
+              <!-- the weekly classes in a fixed order: the attacks, the overload, then the soak run -->
+              <runOrder>alphabetical</runOrder>
               <reportsDirectory>${project.build.directory}/load-reports</reportsDirectory>
               <summaryFile>${project.build.directory}/load-reports/failsafe-summary.xml</summaryFile>
             </configuration>
