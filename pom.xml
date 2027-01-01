@@ -43,8 +43,10 @@
 
     <!-- integration tests need Docker, so they only run with -Pit -->
     <skipITs>true</skipITs>
-    <!-- load tests need Docker as well, and only run with -Pload -->
+    <!-- load tests need Docker as well, and only run with -Pload or -Pweekly -->
     <skipLoadTests>true</skipLoadTests>
+    <!-- the classes -Pload runs; -Pweekly runs the long ones instead -->
+    <load.tests>**/*LT.java</load.tests>
   </properties>
 
   <profiles>
@@ -62,6 +64,18 @@
       -->
       <id>load</id>
       <properties>
+        <skipLoadTests>false</skipLoadTests>
+      </properties>
+    </profile>
+    <profile>
+      <!--
+        Runs the long load tests in the same environment: senders that mean harm, overload
+        from devices that send again, and a soak run of an hour. Needs Docker. Used by
+        .github/workflows/load-weekly.yml.
+      -->
+      <id>weekly</id>
+      <properties>
+        <load.tests>**/*WT.java</load.tests>
         <skipLoadTests>false</skipLoadTests>
       </properties>
     </profile>

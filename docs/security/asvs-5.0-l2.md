@@ -403,7 +403,7 @@ external review of 2.0 (the numbers are those of that review).
 | H5 | OTP codes reusable | Fixed | `OtpIT` |
 | H6 | Pending required actions did not block | Fixed | `AccountStateIT` |
 | H7 | MSCHAPv2 failed open without DES | Fixed | unit |
-| H8 | Unbounded thread pool, no duplicate detection | Fixed | `MessageAuthenticatorIT` (retransmission), unit (no flood test against a live server) |
+| H8 | Unbounded thread pool, no duplicate detection | Fixed | `MessageAuthenticatorIT` (retransmission), unit, `LoadLT` (overload), `HostileWT` (floods of packets that must be refused, repeated requests), `SoakWT` |
 | H9 | Session password in access tokens | Fixed | `SessionPasswordIT` |
 | H10 | No binding between device and realm | Fixed | `NasClientIT` |
 | H11 | Proxy client pipeline and timer leak | Fixed | `ProxyIT` |
@@ -445,8 +445,12 @@ external review of 2.0 (the numbers are those of that review).
 | L4 | With `DEBUG` for `org.tinyradius` the library wrote every received packet to the log, each attribute raw on a line of its own: line breaks from a packet forged records, and the proof in `Class` and CHAP or MSCHAPv2 material were readable (found by the log check of the integration tests) | Fixed: the plugin decodes UDP packets itself and logs kind, identifier and peer only | `LogContentIT`, `ContainerLogCheck`, unit |
 | L5 | The UDP server looked its handlers up on network threads, in the session of the start that Keycloak was closing meanwhile: Keycloak could fail to start, now and then (seen once in the image smoke test) | Fixed: looked up by the starting thread | unit |
 | L6 | A PAP password of more than 32 bytes got no answer: the library reads two blocks of the User-Password attribute and fails on a third. A password of 27 characters with an OTP code behind it was already too long (reported for 1.x, issue 782 of the original project; no test used a password of more than 16 bytes) | Fixed: the password is decoded by the plugin (`PapPassword`) | `LongPasswordIT` (also with FreeRADIUS `radclient`), unit |
+| L7 | A request of more than 2048 bytes got no answer: the UDP server read a datagram into Netty's default buffer of 2048 bytes, the rest was dropped and the guard refused what was left as malformed. RADIUS allows 4096 bytes (found by `HostileWT`; no test sent a request that long) | Fixed: the buffer holds the longest packet | `HostileWT`, unit |
+| L8 | A User-Name or a realm name with a NUL character went to the database, which refuses such a value: the login was rejected, but with an SQL error and a stack trace in the log for every request. Only a device that knows its secret can send it (found by the log check of `HostileWT`) | Fixed: such a name is not looked up; the request is rejected as for an unknown user. `LogText.safe` now also replaces the mark a decoder leaves for bytes that were no text (U+FFFD), which such a name brought into the event | `HostileWT`, unit |
+| L9 | A request with an EAP message was rejected through an exception, with an error and a stack trace in the log for every request (found by the log check of `HostileWT`) | Fixed: rejected before a protocol is chosen, with one warning that names the device | `HostileWT`, unit |
 
 Known limits of the evidence: the workflows have not yet run on GitHub; the database
-migration was tested on H2 only; there is no flood test against a running server; stored
+migration was tested on H2 only; the floods of the load tests are paced and come from one
+address ([load-testing.md](../load-testing.md)); stored
 password encryption, password expiry and clients without Message-Authenticator are covered
 by unit tests only.

@@ -8,6 +8,9 @@ import org.testng.annotations.Test;
 import org.tinyradius.packet.RadiusPacket;
 
 import static org.mockito.Mockito.mock;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.testng.Assert.*;
 
@@ -127,5 +130,19 @@ public class RadiusLibraryUtilsTest extends AbstractRadiusTest {
         when(clientModel.getAttribute(RadiusLibraryUtils.SERVICE_ACCOUNT_PASSWORD))
                 .thenReturn("false");
         assertNull(RadiusLibraryUtils.getServiceAccountPassword(userModel, realmModel));
+    }
+
+    /**
+     * PostgreSQL refuses a text value with a NUL character: the lookup ended in an SQL error,
+     * with a stack trace in the log. Such a name is the name of nobody.
+     */
+    @Test
+    public void aNameWithANulCharacterIsNotLookedUp() {
+        assertNull(RadiusLibraryUtils.getUserModel(session, "us\0er", realmModel));
+        verify(userProvider, never()).getUserByUsername(any(), any());
+        verify(userProvider, never()).getUserByEmail(any(), any());
+        assertFalse(RadiusLibraryUtils.canBeAName("\0"));
+        assertFalse(RadiusLibraryUtils.canBeAName(null));
+        assertTrue(RadiusLibraryUtils.canBeAName(USER));
     }
 }

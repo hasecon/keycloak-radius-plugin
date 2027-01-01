@@ -44,4 +44,15 @@ public class LogTextTest {
     public void otherTypesUseTheirText() {
         assertEquals(LogText.safe(42), "42");
     }
+
+    /**
+     * Bytes that are no UTF-8 become U+FFFD when a name is read from a packet. That mark is
+     * not written to the log either: a log with it no longer reads as plain text.
+     */
+    @Test
+    public void bytesThatWereNoTextAreReplaced() {
+        String name = new String(new byte[]{'l', 'o', 'a', 'd', 0, (byte) 0xff, (byte) 0xfe},
+                java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(LogText.safe(name), "load???");
+    }
 }

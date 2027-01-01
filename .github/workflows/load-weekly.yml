@@ -1,0 +1,127 @@
+# Runs the long load tests once a week: senders that mean harm, overload from devices that
+# send their requests again, and a soak run of an hour. A failure opens an issue.
+# A pull request that changes these tests runs them too, with a soak run of a few minutes,
+# so a mistake in them is not found a week later on master.
+name: Load tests, weekly
+
+on:
+  schedule:
+    - cron: '23 2 * * 0'
+  workflow_dispatch:
+    inputs:
+      soak_minutes:
+        description: Length of the soak run, in minutes
+        type: number
+        default: 60
+  pull_request:
+    paths:
+      - .github/workflows/load-weekly.yml
+      - keycloak-plugins/integration-tests/pom.xml
+      - keycloak-plugins/integration-tests/src/test/java/com/github/vzakharchenko/radius/load/**
+      - keycloak-plugins/integration-tests/src/test/resources/load/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: load-weekly-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  weekly:
+    name: Hostile senders, overload and soak run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Build the plugins
+        run: ./mvnw --batch-mode --no-transfer-progress -DskipTests -Dfast-build clean install
+      - name: The size of the run
+        env:
+          ASKED_MINUTES: ${{ inputs.soak_minutes }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            minutes=4; parts=4; warmup=30
+          else
+            minutes="${ASKED_MINUTES:-60}"; parts=12; warmup=120
+          fi
+          case "$minutes" in
+            ''|*[!0-9]*) echo "::error::soak_minutes must be a whole number"; exit 1 ;;
+          esac
+          {
+            echo "SOAK_MINUTES=$minutes"
+            echo "SOAK_PARTS=$parts"
+            echo "SOAK_WARMUP=$warmup"
+          } >> "$GITHUB_ENV"
+      - name: Attacks, overload with retransmissions, and the soak run
+        run: >-
+          ./mvnw --batch-mode --no-transfer-progress -f keycloak-plugins/pom.xml
+          -pl integration-tests -Pweekly -Dfast-build verify
+          "-Dload.soak.minutes=$SOAK_MINUTES" "-Dload.soak.parts=$SOAK_PARTS"
+          "-Dload.soak.warmupSeconds=$SOAK_WARMUP"
+      - name: Show the numbers of the run
+        if: always()
+        run: |
+          report=keycloak-plugins/integration-tests/target/load-report.json
+          if [ -f "$report" ]; then
+            cat "$report"
+            {
+              echo '### Load tests, weekly'
+              echo 'Measured on a shared runner: the numbers show the run, not the plugin.'
+              echo '```json'
+              cat "$report"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Show what Keycloak logged when the run failed
+        if: failure()
+        run: |
+          log=keycloak-plugins/integration-tests/target/keycloak-load.log
+          if [ -f "$log" ]; then
+            echo '::group::The first lines of the Keycloak log'
+            head -n 120 "$log"
+            echo '::endgroup::'
+            echo '::group::Warnings and errors, each kind once'
+            grep -E '^[0-9-]+ [0-9:,]+ (WARN|WARNING|ERROR|FATAL) ' "$log" \
+              | cut -d' ' -f3- | cut -c1-200 | sed -E 's/[0-9a-f-]{36}/<id>/g; s/[0-9]+/N/g' \
+              | sort | uniq -c | sort -rn | head -n 40
+            echo '::endgroup::'
+            cat keycloak-plugins/integration-tests/target/keycloak-load-log-check.txt || true
+          fi
+      - name: Keep the report, the test reports and the Keycloak log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: load-tests-weekly
+          path: |
+            keycloak-plugins/integration-tests/target/load-report.json
+            keycloak-plugins/integration-tests/target/load-reports/
+            keycloak-plugins/integration-tests/target/keycloak-load.log
+            keycloak-plugins/integration-tests/target/keycloak-load-log-check.txt
+          retention-days: 30
+
+  report:
+    name: Open an issue when the weekly run fails
+    needs: weekly
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue, once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="The weekly load tests fail"
+          if [ -z "$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "$title in:title" --json number --jq '.[0].number')" ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "The soak run or one of the hostile scenarios failed on master. The numbers and the Keycloak log are kept with the run: $RUN_URL"
+          fi

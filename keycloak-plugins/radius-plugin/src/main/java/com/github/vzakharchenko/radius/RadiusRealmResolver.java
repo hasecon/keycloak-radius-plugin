@@ -2,6 +2,7 @@ package com.github.vzakharchenko.radius;
 
 import com.github.vzakharchenko.radius.client.RadiusLoginProtocolFactory;
 import com.github.vzakharchenko.radius.models.NasClient;
+import com.github.vzakharchenko.radius.radius.RadiusLibraryUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.jboss.logging.Logger;
 import org.keycloak.models.KeycloakSession;
@@ -49,7 +50,7 @@ public final class RadiusRealmResolver {
         for (String attributeName : realmAttributes) {
             RadiusAttribute attribute = radiusPacket.getAttribute(attributeName);
             if (attribute != null) {
-                return session.realms().getRealmByName(attribute.getValueString());
+                return byName(session, attribute.getValueString());
             }
         }
         return fromUserName(session, radiusPacket);
@@ -61,9 +62,15 @@ public final class RadiusRealmResolver {
                 : StringUtils.substringAfterLast(userName.getValueString(), "@");
         RealmModel realm = null;
         if (StringUtils.isNotEmpty(realmName)) {
-            realm = session.realms().getRealmByName(realmName);
+            realm = byName(session, realmName);
         }
         return realm == null ? fallback(session) : realm;
+    }
+
+    /** @return the realm a packet names, or null: a name that cannot be one is not looked up */
+    private static RealmModel byName(KeycloakSession session, String name) {
+        return RadiusLibraryUtils.canBeAName(name)
+                ? session.realms().getRealmByName(name) : null;
     }
 
     private static RealmModel fallback(KeycloakSession session) {

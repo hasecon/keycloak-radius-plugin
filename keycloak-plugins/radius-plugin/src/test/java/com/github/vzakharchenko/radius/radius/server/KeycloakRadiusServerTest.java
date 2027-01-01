@@ -7,12 +7,24 @@ import com.github.vzakharchenko.radius.test.AbstractRadiusTest;
 import com.github.vzakharchenko.radius.test.ModelBuilder;
 import com.github.vzakharchenko.radius.providers.IRadiusAccountHandlerProvider;
 import com.github.vzakharchenko.radius.providers.IRadiusAuthHandlerProvider;
+import com.github.vzakharchenko.radius.radius.wire.RadiusWire;
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.EventLoopGroup;
+import io.netty.channel.SimpleChannelInboundHandler;
+import io.netty.channel.nio.NioEventLoopGroup;
+import io.netty.channel.socket.DatagramPacket;
 import org.mockito.stubbing.Answer;
 import org.testng.annotations.Test;
 
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -108,5 +120,34 @@ public class KeycloakRadiusServerTest extends AbstractRadiusTest {
     @Override
     protected List<? extends Object> resetMock() {
         return null;
+    }
+
+    /**
+     * A RADIUS packet may be 4096 bytes long. Netty's own buffer for a datagram holds 2048
+     * bytes and drops the rest, so a long request arrived cut off and was refused.
+     */
+    @Test
+    public void aDatagramOfTheLongestPacketIsReadWhole() throws Exception {
+        EventLoopGroup group = new NioEventLoopGroup(1);
+        CompletableFuture<Integer> received = new CompletableFuture<>();
+        try {
+            Channel channel = KeycloakRadiusServer.bootstrap(group)
+                    .handler(new SimpleChannelInboundHandler<DatagramPacket>() {
+                        @Override
+                        protected void channelRead0(ChannelHandlerContext ctx,
+                                                    DatagramPacket datagram) {
+                            received.complete(datagram.content().readableBytes());
+                        }
+                    }).bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0))
+                    .sync().channel();
+            byte[] longest = new byte[RadiusWire.MAX_LENGTH];
+            try (DatagramSocket socket = new DatagramSocket()) {
+                socket.send(new java.net.DatagramPacket(longest, longest.length,
+                        channel.localAddress()));
+            }
+            assertEquals(received.get(10, TimeUnit.SECONDS).intValue(), RadiusWire.MAX_LENGTH);
+        } finally {
+            group.shutdownGracefully();
+        }
     }
 }

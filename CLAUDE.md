@@ -12,6 +12,7 @@ Requires JDK 21 or 25. Maven comes from the wrapper (`./mvnw`, Maven 3.9). One r
 ./mvnw clean install                           # unit tests, static analysis, coverage
 ./mvnw -Pit clean install                      # plus integration tests (needs Docker); what CI runs
 ./mvnw -Pload clean install                    # plus the load tests (needs Docker), see docs/load-testing.md
+./mvnw -Pweekly clean install                  # plus the long load tests instead: attacks, soak run (over an hour)
 ./mvnw clean install -DskipTests -Dfast-build  # quick: no tests, Checkstyle, PMD, SpotBugs
 
 ./mvnw -f keycloak-plugins/pom.xml -pl radius-plugin test -Dtest=AuthHandlerTest
@@ -106,8 +107,10 @@ The integration run ends with a check of the Keycloak log (`ContainerLogCheck`, 
 
 `LoadLT` (package `load` of `integration-tests`, only with `-Pload`) runs against `LoadEnvironment`: Keycloak started with `start` on PostgreSQL, log at INFO, metrics on, limited to 2 processors. `LoadDriver` plays devices on virtual threads. The tests assert behaviour, never speed: right and authentic replies, meters that equal what the devices saw, and under overload dropped requests, a reachable Keycloak and recovery. Numbers go to `integration-tests/target/load-report.json`. The run ends with the same check of the Keycloak log. Classes are named `*LT` so the `-Pit` run does not pick them up.
 
+`-Pweekly` runs the classes named `*WT` instead, in the same environment and in alphabetical order: `HostileWT` (packets the server must not act on, while other devices log in; `PacketThrower` sends them, and a container whose address `radius.config` leaves out plays the unknown sender), `RetransmitWT` (overload from devices that send again: a measurement for the length of the queue) and `SoakWT` (an hour in parts, with `LoadEnvironment.vitals()` between them: heap after a forced collection, Netty buffers, threads, files). They judge a series or a count, never a speed. A hostile scenario that needs a lockout uses the realm `radius-load-strict`; in `radius-load` the lockout is out of reach on purpose. A class in this module must not end in `Test`: the unit test run would pick it up.
+
 ## CI and releases
 
-`.github/workflows/`: `ci.yml` (JDK 21 and 25, integration tests, load tests, distribution, image smoke test, examples), CodeQL, dependency review, Trivy, Scorecard, a weekly `keycloak-nightly.yml`, and `release.yml` on tags `v<plugin>-<keycloak>` (JARs with checksums, SBOM and attestation; signed multi-arch image on ghcr.io). A release needs its notes in `docs/release/<plugin version>.md`: that file becomes the text of the GitHub release, so links in it are absolute. A plugin version with a suffix (`2.0.0-rc1`) is published as a pre-release, without the image tag `latest`. Actions are pinned by commit SHA and workflows default to `permissions: contents: read`; keep it that way.
+`.github/workflows/`: `ci.yml` (JDK 21 and 25, integration tests, load tests, distribution, image smoke test, examples), CodeQL, dependency review, Trivy, Scorecard, a weekly `keycloak-nightly.yml`, a weekly `load-weekly.yml` (`-Pweekly`; also on pull requests that change the load tests, with a short soak run; a failed scheduled run opens an issue), and `release.yml` on tags `v<plugin>-<keycloak>` (JARs with checksums, SBOM and attestation; signed multi-arch image on ghcr.io). A release needs its notes in `docs/release/<plugin version>.md`: that file becomes the text of the GitHub release, so links in it are absolute. A plugin version with a suffix (`2.0.0-rc1`) is published as a pre-release, without the image tag `latest`. Actions are pinned by commit SHA and workflows default to `permissions: contents: read`; keep it that way.
 
 `Examples/` holds demonstration Node.js apps with realm files; CI only installs them from their lockfiles.

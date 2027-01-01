@@ -66,7 +66,7 @@ flowchart LR
 | I | A1 learns whether a user exists | Unknown user, wrong password and locked account all give the same Access-Reject | |
 | D | A1 floods the port | Unlisted senders are dropped after a table lookup; work happens on a bounded pool with a bounded queue, and a request that waited too long is dropped; duplicates are answered from a cache; warnings about dropped packets are capped per minute | H8 |
 | D | An upstream server does not answer and holds every request thread | At most half of the threads wait for upstream servers, and half of those for one upstream; beyond that the request is rejected without asking | H8, H11 |
-| D | A3 locks out other users by guessing their passwords | Keycloak's lockout applies as configured for the realm. **Residual risk R5** | K3 |
+| D | A3 locks out other users by guessing their passwords | Keycloak's lockout applies as configured for the realm. **Residual risk R5**. A sender without the shared secret cannot: requests with a wrong Message-Authenticator are dropped before they count, and a repeated request counts once (`HostileWT`) | K3 |
 | E | A3 guesses passwords or OTP codes | Keycloak brute force detection is consulted and fed, and a realm without it is not served (unless `requireBruteForceDetection` is switched off); OTP codes are single use, and a login that needed a code is refused when that code cannot be used up; OTP without password needs lockout | K3, K8, H5 |
 | E | A3 bypasses a restriction through a rule that fails open | Rules fail closed; reject rules are evaluated first | H2, H3, H4 |
 | E | A3 inherits rights of a subgroup | Inheritance goes from parent groups to members only | K2 |
