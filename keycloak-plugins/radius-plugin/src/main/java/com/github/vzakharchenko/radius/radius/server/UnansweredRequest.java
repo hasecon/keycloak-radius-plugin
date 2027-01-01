@@ -43,7 +43,7 @@ public final class UnansweredRequest {
 
     /** Reports to the guard of the channel that the request gets no reply. */
     public static void signal(ChannelHandlerContext ctx, RequestCtx request) {
-        RadiusMetrics.unanswered();
+        RadiusMetrics.unansweredRequest();
         ctx.writeAndFlush(from(request));
     }
 

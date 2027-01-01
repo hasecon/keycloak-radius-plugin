@@ -40,15 +40,15 @@ public final class RadiusMetrics {
     public static final String TAG_TYPE = "type";
     public static final String TAG_REASON = "reason";
 
-    private static final Counter ACCESS_ACCEPTS = responses("access_accept");
-    private static final Counter ACCESS_REJECTS = responses("access_reject");
-    private static final Counter ACCOUNTING_RESPONSES = responses("accounting_response");
-    private static final Counter OTHER_RESPONSES = responses("other");
+    private static final Counter ACCESS_ACCEPTS = replies("access_accept");
+    private static final Counter ACCESS_REJECTS = replies("access_reject");
+    private static final Counter ACCOUNTING_RESPONSES = replies("accounting_response");
+    private static final Counter OTHER_RESPONSES = replies("other");
     private static final Counter UNANSWERED_REQUESTS = Counter.builder(UNANSWERED)
             .description("RADIUS requests that a handler ended without a reply")
             .register(Metrics.globalRegistry);
-    private static final Counter QUEUE_FULL = dropped("queue_full");
-    private static final Counter WAITED_TOO_LONG = dropped("waited_too_long");
+    private static final Counter QUEUE_FULL = drops("queue_full");
+    private static final Counter WAITED_TOO_LONG = drops("waited_too_long");
     private static final Counter REFUSED_PACKETS = Counter.builder(REFUSED)
             .description("RADIUS packets over UDP that were refused before they were handled")
             .register(Metrics.globalRegistry);
@@ -62,14 +62,14 @@ public final class RadiusMetrics {
     private RadiusMetrics() {
     }
 
-    private static Counter responses(String type) {
+    private static Counter replies(String type) {
         return Counter.builder(RESPONSES)
                 .description("RADIUS replies sent by the handlers")
                 .tag(TAG_TYPE, type)
                 .register(Metrics.globalRegistry);
     }
 
-    private static Counter dropped(String reason) {
+    private static Counter drops(String reason) {
         return Counter.builder(DROPPED)
                 .description("RADIUS requests dropped because the server was saturated")
                 .tag(TAG_REASON, reason)
@@ -96,7 +96,7 @@ public final class RadiusMetrics {
     }
 
     /** A handler ended a request without a reply. */
-    public static void unanswered() {
+    public static void unansweredRequest() {
         UNANSWERED_REQUESTS.increment();
     }
 

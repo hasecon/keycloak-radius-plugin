@@ -72,7 +72,7 @@ public class RadiusMetricsTest {
         double unanswered = registry.get(RadiusMetrics.UNANSWERED).counter().count();
         double refused = registry.get(RadiusMetrics.REFUSED).counter().count();
 
-        RadiusMetrics.unanswered();
+        RadiusMetrics.unansweredRequest();
         RadiusMetrics.refusedPacket();
 
         assertTrue(registry.get(RadiusMetrics.UNANSWERED).counter().count() >= unanswered + 1);
