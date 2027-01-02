@@ -450,8 +450,9 @@ external review of 2.0 (the numbers are those of that review).
 | L9 | A request with an EAP message was rejected through an exception, with an error and a stack trace in the log for every request (found by the log check of `HostileWT`) | Fixed: rejected before a protocol is chosen, with one warning that names the device | `HostileWT`, unit |
 | L10 | Netty's count of unpooled memory (`netty_allocator_memory_used`) rose by about 570 bytes a login and never fell: to write a packet, and to check the authenticator of an accounting request, the RADIUS library takes buffers from Netty that it does not release. The collector freed them, so no memory was lost, but the meter looked like a leak (found by the soak run of an hour) | Fixed: the plugin writes packets itself (`PacketBytes`), byte for byte as the library did, and checks that authenticator itself | `SoakWT`, unit |
 
-Known limits of the evidence: the workflows have not yet run on GitHub; the database
-migration was tested on H2 only; the floods of the load tests are paced and come from one
+Known limits of the evidence: the database migration is tested on a new H2 database and
+on a PostgreSQL database that 1.x has used (`UpgradeIT`), not on another database and not
+in a cluster; the floods of the load tests are paced and come from one
 address ([load-testing.md](../load-testing.md)); stored
 password encryption, password expiry and clients without Message-Authenticator are covered
 by unit tests only.

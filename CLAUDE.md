@@ -103,6 +103,8 @@ The integration run ends with a check of the Keycloak log (`ContainerLogCheck`, 
 - with `-Dit.test=...` the records that only a whole run produces are not required;
 - `ContainerLogCheckIT` tests the check itself on logs written out in the test.
 
+`UpgradeIT` starts this build on a database that 1.x has used: `resources/upgrade/keycloak-1x.sql`, a `pg_dump` made with the real 1.x (the `README.txt` next to it tells how), which `UpgradeEnvironment` loads into PostgreSQL. The test then does what `UPGRADING.md` tells an operator; change the two together. Its Keycloak log is checked like the others (`keycloak-upgrade-log-check.txt`).
+
 ### Load tests
 
 `LoadLT` (package `load` of `integration-tests`, only with `-Pload`) runs against `LoadEnvironment`: Keycloak started with `start` on PostgreSQL, log at INFO, metrics on, limited to 2 processors. `LoadDriver` plays devices on virtual threads. The tests assert behaviour, never speed: right and authentic replies, meters that equal what the devices saw, and under overload dropped requests, a reachable Keycloak and recovery. Numbers go to `integration-tests/target/load-report.json`. The run ends with the same check of the Keycloak log. Classes are named `*LT` so the `-Pit` run does not pick them up.

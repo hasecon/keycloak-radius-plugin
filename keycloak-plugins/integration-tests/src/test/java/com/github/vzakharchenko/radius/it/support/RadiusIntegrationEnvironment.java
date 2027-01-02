@@ -43,9 +43,26 @@ public final class RadiusIntegrationEnvironment {
     private final KeycloakAdmin admin;
 
     private RadiusIntegrationEnvironment() {
-        upstream = new GenericContainer<>(DockerImageName.parse(property("it.freeradius.image")))
+        upstream = freeRadius(network, UPSTREAM_ALIAS);
+        // FreeRADIUS first: its address is a RADIUS client of its own in radius.config
+        upstream.start();
+        keycloak = new KeycloakRadiusContainer(property("it.keycloak.image"),
+                Path.of(property("it.providers.dir")), radiusConfig()).withNetwork(network);
+        keycloak.start();
+        admin = new KeycloakAdmin(keycloak.baseUrl(), KeycloakRadiusContainer.ADMIN_USER,
+                KeycloakRadiusContainer.ADMIN_PASSWORD);
+    }
+
+    /**
+     * FreeRADIUS as the counterpart of Keycloak: upstream server, device that listens for
+     * Disconnect-Requests (resources/upstream), and the home of radclient.
+     *
+     * @param alias the name of the container on the network
+     */
+    /* default */ static GenericContainer<?> freeRadius(Network network, String alias) {
+        return new GenericContainer<>(DockerImageName.parse(property("it.freeradius.image")))
                 .withNetwork(network)
-                .withNetworkAliases(UPSTREAM_ALIAS)
+                .withNetworkAliases(alias)
                 .withCopyFileToContainer(MountableFile.forClasspathResource(
                         "upstream/clients.conf", 0644), "/etc/freeradius/clients.conf")
                 .withCopyFileToContainer(MountableFile.forClasspathResource(
@@ -56,18 +73,16 @@ public final class RadiusIntegrationEnvironment {
                 .withCommand("-X")
                 .waitingFor(Wait.forLogMessage(".*Ready to process requests.*", 1)
                         .withStartupTimeout(Duration.ofMinutes(2)));
-        // FreeRADIUS first: its address is a RADIUS client of its own in radius.config
-        upstream.start();
-        keycloak = new KeycloakRadiusContainer(property("it.keycloak.image"),
-                Path.of(property("it.providers.dir")), radiusConfig()).withNetwork(network);
-        keycloak.start();
-        admin = new KeycloakAdmin(keycloak.baseUrl(), KeycloakRadiusContainer.ADMIN_USER,
-                KeycloakRadiusContainer.ADMIN_PASSWORD);
+    }
+
+    /** @return the address of a container on the network of the test run */
+    /* default */ static String address(GenericContainer<?> container) {
+        return container.getContainerInfo().getNetworkSettings().getNetworks()
+                .values().iterator().next().getIpAddress();
     }
 
     private String radiusConfig() {
-        String address = upstream.getContainerInfo().getNetworkSettings().getNetworks()
-                .values().iterator().next().getIpAddress();
+        String address = address(upstream);
         try (InputStream template = RadiusIntegrationEnvironment.class
                 .getResourceAsStream("/radius.config")) {
             return new String(template.readAllBytes(), StandardCharsets.UTF_8)
@@ -172,6 +187,17 @@ public final class RadiusIntegrationEnvironment {
      */
     public synchronized String radclientAs(String command, String secret, String attributes,
                                            String... options) {
+        return radclient(upstream, command, secret, attributes, options);
+    }
+
+    /**
+     * Runs radclient in a FreeRADIUS container against the Keycloak of its network.
+     *
+     * @param command auth, acct or status
+     */
+    /* default */ static String radclient(GenericContainer<?> home, String command,
+                                          String secret, String attributes,
+                                          String... options) {
         int port = "acct".equals(command) ? KeycloakRadiusContainer.ACCOUNTING_PORT
                 : KeycloakRadiusContainer.AUTH_PORT;
         LogSecrets.sent("shared secret used by radclient", secret);
@@ -183,7 +209,7 @@ public final class RadiusIntegrationEnvironment {
                 + String.join(" ", options) + " " + KeycloakRadiusContainer.NETWORK_ALIAS + ":"
                 + port + " " + command + " '" + secret + "' 2>&1";
         try {
-            return upstream.execInContainer("sh", "-c", shell).getStdout();
+            return home.execInContainer("sh", "-c", shell).getStdout();
         } catch (IOException e) {
             throw new IllegalStateException("radclient failed", e);
         } catch (InterruptedException e) {
@@ -209,7 +235,7 @@ public final class RadiusIntegrationEnvironment {
         return log;
     }
 
-    private static String property(String name) {
+    /* default */ static String property(String name) {
         String value = System.getProperty(name);
         if (value == null || value.isBlank()) {
             throw new IllegalStateException("system property " + name + " is not set;"
