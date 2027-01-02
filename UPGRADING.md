@@ -18,7 +18,9 @@ Everything below is a breaking change unless it says otherwise.
 5. Check the attribute rules on roles and groups ([step 4](#4-attributes-and-rules)): group
    inheritance changed direction.
 6. Test on a copy of the database first. The disconnect plugin changes its table when
-   Keycloak starts; take a database backup.
+   Keycloak starts; take a database backup. The upgrade is tested on a PostgreSQL database
+   that 1.x has used, with a stored RADIUS password and with open and ended sessions, on one
+   node. It is not tested on another database or in a cluster.
 
 If something is refused, the Keycloak log says which setting or rule caused it.
 

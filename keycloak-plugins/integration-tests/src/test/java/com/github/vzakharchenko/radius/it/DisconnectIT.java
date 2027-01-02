@@ -1,5 +1,6 @@
 package com.github.vzakharchenko.radius.it;
 
+import com.github.vzakharchenko.radius.it.support.FreeRadiusLog;
 import com.github.vzakharchenko.radius.it.support.KeycloakAdmin;
 import com.github.vzakharchenko.radius.it.support.RadiusIntegrationEnvironment;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -69,35 +70,13 @@ public class DisconnectIT extends AbstractRadiusIT {
         return inKeycloakLog(text) > already;
     }
 
-    /** The part of the FreeRADIUS log that belongs to the Disconnect-Request of a session. */
-    private String disconnectRequestFor(String sessionId) {
-        String log = env().upstreamLogs();
-        int session = log.indexOf("Acct-Session-Id = \"" + sessionId + "\"",
-                Math.max(0, log.indexOf("Received Disconnect-Request")));
-        while (session >= 0) {
-            int start = log.lastIndexOf("Received ", session);
-            if (log.startsWith("Received Disconnect-Request", start)) {
-                int end = log.indexOf("Finished request", session);
-                // without that line FreeRADIUS is still writing the block: look again later
-                return end < 0 ? null : log.substring(start, end);
-            }
-            session = log.indexOf("Acct-Session-Id = \"" + sessionId + "\"", session + 1);
-        }
-        return null;
-    }
-
     private String awaitDisconnectRequest(String sessionId) throws InterruptedException {
         return awaitDisconnectRequest(sessionId, 15);
     }
 
     private String awaitDisconnectRequest(String sessionId, int seconds)
             throws InterruptedException {
-        String request = disconnectRequestFor(sessionId);
-        for (int i = 0; i < seconds * 10 && request == null; i++) {
-            Thread.sleep(100);
-            request = disconnectRequestFor(sessionId);
-        }
-        return request;
+        return FreeRadiusLog.awaitDisconnectRequest(env()::upstreamLogs, sessionId, seconds);
     }
 
     @Test
